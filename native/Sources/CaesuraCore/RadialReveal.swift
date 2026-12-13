@@ -68,34 +68,55 @@ public struct GlobalRect: Equatable {
 /// participating window plus the feather margin, so at full progress the
 /// soft edge ends exactly past the last corner — every pixel of every window
 /// is fully revealed with no dimmed corner left.
+///
+/// The soft edge is wide on purpose. It is a share of the reach of the wave
+/// (a sixth of it), so the blurred material behind the break fades in over a
+/// broad band instead of a hard rim, and the band keeps the same proportion
+/// on every display. It never falls below `minimumFeather` (the edge the
+/// wave used before) and never grows beyond `maximumFeather`, so a small
+/// window keeps a readable edge and a very large one does not spend the
+/// whole wave inside the fade.
 public struct RadialRevealPlan: Equatable {
     public let origin: GlobalPoint
     public let radius: Double
     public let feather: Double
 
-    /// The feather margin used when the plan is built.
-    public static let defaultFeather: Double = 48
+    /// The share of the reach of the wave that the soft edge occupies.
+    public static let featherShare: Double = 0.16
+    /// The narrowest soft edge, in points: the edge the wave used before.
+    public static let minimumFeather: Double = 48
+    /// The widest soft edge, in points.
+    public static let maximumFeather: Double = 240
 
     /// Builds the plan for one break: `targets` are the frames (in the
     /// shared global space) of every window that participates in the wave.
+    ///
+    /// The width of the soft edge follows the reach of the wave, unless an
+    /// explicit `feather` is given.
     public init(origin: GlobalPoint, targets: [GlobalRect],
-                feather: Double = RadialRevealPlan.defaultFeather) {
+                feather: Double? = nil) {
         self.origin = origin
-        self.feather = feather
         let furthest = targets.map { origin.furthestCornerDistance(of: $0) }.max() ?? 0
-        self.radius = furthest + feather
+        self.feather = feather ?? RadialRevealPlan.feather(forReach: furthest)
+        self.radius = furthest + self.feather
+    }
+
+    /// The width of the soft edge of a wave that reaches `reach` points.
+    public static func feather(forReach reach: Double) -> Double {
+        min(max(reach * featherShare, minimumFeather), maximumFeather)
     }
 }
 
 /// The radial reveal itself: how the shared eased progress maps onto the
 /// mask radius, and how a mask radius maps onto an alpha value.
 ///
-/// The mask alpha falls linearly across the soft edge: fully opaque at and
-/// inside `radius - feather`, fading to fully clear at `radius`. That makes
-/// both endpoints exact: at progress 0 the radius is 0, so even the origin
-/// pixel is clear (the window never flashes an unmasked frame); at progress
-/// 1 the radius is `plan.radius`, so the furthest corner — which sits exactly
-/// `feather` inside the radius — is fully opaque (no dimmed final corner).
+/// The mask alpha follows a smooth edge: fully opaque at and inside
+/// `radius - feather`, falling along the curve of `softEdge` to fully clear
+/// at `radius`. That makes both endpoints exact: at progress 0 the radius is
+/// 0, so even the origin pixel is clear (the window never flashes an
+/// unmasked frame); at progress 1 the radius is `plan.radius`, so the
+/// furthest corner — which sits exactly `feather` inside the radius — is
+/// fully opaque (no dimmed final corner).
 public enum RadialReveal {
     /// The mask radius at the given eased progress.
     public static func radius(at progress: Double, plan: RadialRevealPlan) -> Double {
@@ -109,9 +130,18 @@ public enum RadialReveal {
         if feather <= 0 {
             return distance <= radius ? 1 : 0
         }
-        if distance <= radius - feather {
-            return 1
-        }
-        return min(max((radius - distance) / feather, 0), 1)
+        return softEdge((radius - distance) / feather)
+    }
+
+    /// The smooth profile of the soft edge.
+    ///
+    /// `t` runs from 1 at the inner rim of the edge (the opaque interior) to
+    /// 0 at its outer rim (the clear exterior). The curve starts and ends at
+    /// rest, so the transition has no kink where the opaque interior meets
+    /// the fade and none where the fade reaches the clear exterior: the edge
+    /// reads as one gradual, blurred transition instead of a rim.
+    public static func softEdge(_ t: Double) -> Double {
+        let x = min(max(t, 0), 1)
+        return x * x * (3 - 2 * x)
     }
 }

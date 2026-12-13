@@ -24,7 +24,10 @@ Run checks appropriate to the implementation:
   no audible sounds. Skip them if the secondary display is unavailable.
 - Refresh the persistent application with `native/scripts/install-dist.sh` after
   a major application change or on explicit request; routine changes need no new
-  build. Keep one verified, usable trial and never reset an existing profile.
+  build. The installer replaces the trial safely — the previous bundle is moved
+  aside for the swap only and restored when the swap or the verification fails —
+  and keeps no persistent rollback copy. Keep one verified, usable trial and
+  never reset an existing profile.
   The trial stays in `dist/` — no `/Applications` copy, alias or symlink is
   created.
 - Run `native/scripts/clean.sh --apply` as the final maintenance step.

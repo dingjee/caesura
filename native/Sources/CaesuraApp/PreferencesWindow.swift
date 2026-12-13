@@ -153,6 +153,20 @@ final class PreferencesController: ObservableObject {
         })
     }
 
+    /// How long the radial reveal of a break takes to open, in seconds: the
+    /// value of the setting clamped into the range of the slider, so the
+    /// slider, its readout and the wave of the next break never disagree.
+    func breakRevealSeconds() -> Binding<Double> {
+        Binding(get: { [weak self] in
+            guard let self else { return Double(BreakRevealTiming.defaultMillis) / 1000 }
+            return Double(BreakRevealTiming.millis(settings: self.settings)) / 1000
+        }, set: { [weak self] newValue in
+            let millis = BreakRevealTiming.millis(raw: Int64((newValue * 1000).rounded()))
+            self?.coordinator?.saveSetting(key: BreakRevealTiming.settingKey, value: .int(millis))
+            self?.snapshot = self?.settings.values ?? [:]
+        })
+    }
+
     /// The single background choice over the two legacy keys: Solid =
     /// transparentMode false + blurredBackground false, Translucent = true + false,
     /// Frosted = true + true. The keys themselves are unchanged: nothing is
@@ -449,6 +463,24 @@ struct PreferencesView: View {
                     Toggle(t("preferences.theme.enableSounds"), isOn: Binding(
                         get: { !controller.settings.getBool("silentNotifications") },
                         set: { controller.coordinator?.saveSetting(key: "silentNotifications", value: .bool(!$0)) }))
+                }
+                .padding(6)
+            }
+
+            GroupBox(label: Text(t("preferences.theme.breakReveal")).font(.headline)) {
+                VStack(alignment: .leading, spacing: 10) {
+                    LabeledSlider(label: t("preferences.theme.breakRevealDuration"),
+                                  binding: controller.breakRevealSeconds(),
+                                  range: Double(BreakRevealTiming.minimumMillis) / 1000
+                                      ... Double(BreakRevealTiming.maximumMillis) / 1000,
+                                  step: Double(BreakRevealTiming.stepMillis) / 1000,
+                                  format: { value in
+                                      value.formatted(.number.precision(.fractionLength(1))) + " s"
+                                  })
+                    Text(t("preferences.theme.breakRevealInfo"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(6)
             }

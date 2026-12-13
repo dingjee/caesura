@@ -12,7 +12,8 @@ public enum SettingsPolicy {
         "microbreakNotificationInterval", "breakNotificationInterval",
         "microbreakPostponeTime", "breakPostponeTime",
         "naturalBreaksInactivityResetTime", "naturalBreaksCheckInterval",
-        "monitorDndCheckInterval", "appExclusionsCheckInterval"
+        "monitorDndCheckInterval", "appExclusionsCheckInterval",
+        BreakRevealTiming.settingKey
     ]
 
     /// Known numeric keys that must be a finite number >= 0.
@@ -233,6 +234,9 @@ public enum DefaultSettings {
         // Native-only: the multiplier of the spacing of the lines of a poem
         // (the base spacing times this factor).
         PoemSpacing.settingKey: .double(PoemSpacing.defaultFactor),
+        // Native-only: how long the radial reveal of a break takes to open,
+        // in milliseconds (the dismissal keeps its share of the opening wave).
+        BreakRevealTiming.settingKey: .int(BreakRevealTiming.defaultMillis),
         // Native-only: persisted poem rotation state (order/position/showings).
         "poemRotation": .object([:])
     ]

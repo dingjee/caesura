@@ -7,7 +7,7 @@ EXPECTED_IDENTITY=""
 # The signature identity is optional: the default check only proves that the
 # bundle is valid (and arm64-only). A bundle that was signed ad-hoc earlier
 # stays valid — the check never reads the identity of this machine, so it
-# never refuses a usable rollback.
+# never refuses a usable bundle.
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --expect-identity) EXPECTED_IDENTITY="${2:-}"; shift ;;
@@ -59,7 +59,7 @@ for name in Caesura caesura-cli; do
   }
 done
 
-# Older valid rollbacks predate the system-media bridge. A new package that
+# Older valid bundles predate the system-media bridge. A new package that
 # contains it must include every component and only arm64 native code.
 bridge="$APP/Contents/Frameworks/MediaRemoteAdapter.framework"
 bridge_resources="$APP/Contents/Resources/MediaRemoteAdapter"

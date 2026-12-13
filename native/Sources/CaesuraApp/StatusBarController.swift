@@ -254,28 +254,15 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             }
         }
 
-        if planner.isPaused {
-            addItem(to: menu, title: localization.t("main.resume"),
-                    symbol: "play.fill",
-                    action: #selector(resumeClicked), target: self)
-        } else if !(planner.dndMachine.isOnDnd || schedulerCleared) {
-            let pause = addItem(to: menu, title: localization.t("main.pause"),
-                                symbol: "pause", action: nil, target: nil)
-            let submenu = NSMenu()
-            submenu.addItem(withTitle: localization.t("utils.minutes", options: ["count": 30]),
-                            action: #selector(pause30Clicked), target: self)
-            submenu.addItem(withTitle: localization.t("main.forHour"),
-                            action: #selector(pause1hClicked), target: self)
-            submenu.addItem(withTitle: localization.t("main.for2Hours"),
-                            action: #selector(pause2hClicked), target: self)
-            submenu.addItem(withTitle: localization.t("main.for5Hours"),
-                            action: #selector(pause5hClicked), target: self)
-            submenu.addItem(withTitle: localization.t("main.untilMorning"),
-                            action: #selector(pauseMorningClicked), target: self)
-            submenu.addItem(.separator())
-            submenu.addItem(withTitle: localization.t("main.indefinitely"),
-                            action: #selector(pauseIndefinitelyClicked), target: self)
-            pause.submenu = submenu
+        // The pause is one toggle: the item carries the state as a checkbox
+        // and one click flips it. It used to open a submenu of durations,
+        // which flickered while the pointer rested on it; the timed pauses
+        // stay where they never flicker — in the shortcuts and in the command
+        // line. The pause itself lives in this process only: it ends with
+        // the app, so a checkbox that is off after a restart tells the truth.
+        addPauseToggle(to: menu)
+
+        if !planner.isPaused && !(planner.dndMachine.isOnDnd || schedulerCleared) {
             addItem(to: menu, title: localization.t("main.resetBreaks"),
                     symbol: "arrow.counterclockwise",
                     action: #selector(resetClicked), target: self)
@@ -307,6 +294,25 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return item
     }
 
+    /// The pause toggle: one item, one click, and a checkbox that shows
+    /// whether breaks are paused right now.
+    ///
+    /// The checkbox replaces the plain checkmark of the system, so the state
+    /// reads the same way on and off; the symbol of the item says what the
+    /// next click does (pause while breaks run, play while they are paused).
+    private func addPauseToggle(to menu: NSMenu) {
+        let paused = planner.isPaused
+        let title = localization.t("main.pause")
+        let item = addItem(to: menu, title: title,
+                           symbol: paused ? "play.fill" : "pause",
+                           action: #selector(pauseToggleClicked), target: self)
+        item.state = paused ? .on : .off
+        item.onStateImage = NSImage(systemSymbolName: "checkmark.square.fill",
+                                    accessibilityDescription: title)
+        item.offStateImage = NSImage(systemSymbolName: "square",
+                                     accessibilityDescription: title)
+    }
+
     /// The title of one skip item: the minutes are part of the title only when
     /// the plan of that type is exact (see `MenuSkipPlan`).
     private func skipItemTitle(_ item: MenuSkipPlan.Item) -> String {
@@ -321,16 +327,15 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func skipToMicrobreakClicked() { actions?.skipToMicrobreak() }
     @objc private func skipToBreakClicked() { actions?.skipToBreak() }
-    @objc private func resumeClicked() { actions?.resumeBreaks() }
-    @objc private func pause30Clicked() { actions?.pauseBreaks(1800 * 1000) }
-    @objc private func pause1hClicked() { actions?.pauseBreaks(3600 * 1000) }
-    @objc private func pause2hClicked() { actions?.pauseBreaks(3600 * 2 * 1000) }
-    @objc private func pause5hClicked() { actions?.pauseBreaks(3600 * 5 * 1000) }
-    @objc private func pauseMorningClicked() {
-        let millis = UntilMorning.msToSunrise(settings: settings)
-        actions?.pauseBreaks(millis)
+    /// One click flips the pause: on while breaks run, off while they are
+    /// paused by the user. The pause lasts until the app quits.
+    @objc private func pauseToggleClicked() {
+        if planner.isPaused {
+            actions?.resumeBreaks()
+        } else {
+            actions?.pauseBreaks(1)
+        }
     }
-    @objc private func pauseIndefinitelyClicked() { actions?.pauseBreaks(1) }
     @objc private func resetClicked() { actions?.resetBreaks() }
     @objc private func preferencesClicked() { actions?.openPreferences() }
     @objc private func todaysPoemClicked() { actions?.showTodaysPoem() }

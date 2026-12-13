@@ -3,17 +3,20 @@ import Foundation
 /// The shared tween tokens of the app: one place for every animation
 /// duration, so no transition carries a scattered literal of its own.
 ///
-/// The durations are calm: a break window arrives in about 900 ms and leaves
-/// in about 700 ms, the brightness handover between poem lines and the glide
-/// back to the newest words take about 300 ms each, and small feedback (a
-/// toast) answers in about 250–300 ms. Poem reveal timing and the scheduler
-/// are deliberately NOT expressed here: their pace is part of the poem and
-/// stays where it already lives (`PoemTimeline`, `PoemFocus`).
+/// The durations are calm: a break window arrives in about a second and a
+/// half and leaves a little faster, the brightness handover between poem
+/// lines and the glide back to the newest words take about 300 ms each, and
+/// small feedback (a toast) answers in about 250–300 ms. The two break
+/// durations are the defaults of `BreakRevealTiming`: the preference of the
+/// reader replaces them for the break itself. Poem reveal timing and the
+/// scheduler are deliberately NOT expressed here: their pace is part of the
+/// poem and stays where it already lives (`PoemTimeline`, `PoemFocus`).
 public enum TransitionTokens {
-    /// How long the radial reveal of a break window takes to open.
-    public static let breakEntryMillis: Int64 = 900
-    /// How long the radial reveal of a break window takes to close.
-    public static let breakExitMillis: Int64 = 700
+    /// How long the radial reveal of a break window takes to open by default.
+    public static let breakEntryMillis: Int64 = BreakRevealTiming.defaultMillis
+    /// How long the radial reveal of a break window takes to close by default.
+    public static let breakExitMillis: Int64 =
+        BreakRevealTiming.exitMillis(forEntryMillis: BreakRevealTiming.defaultMillis)
     /// How long the brightness handover between poem lines takes.
     public static let emphasisHandoverMillis: Int64 = 300
     /// How long the glide back to the newest words of the poem takes.

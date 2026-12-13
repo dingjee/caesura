@@ -205,7 +205,14 @@ struct BreakContentView: View {
     /// moves the poem, and the line they read is the brightest.
     @ViewBuilder
     private func poemText(session: PoemBreakSession, proxy: GeometryProxy) -> some View {
-        let width = proxy.size.width * 0.9
+        // The width the reading viewport is given, and the column the text
+        // is really drawn in: the scroll bar of the viewport takes a gutter
+        // from the width it shows, so the column keeps that gutter free on
+        // both sides. The text is measured and drawn in that one width, so
+        // the wrap of the measurement is the wrap of the drawing and no
+        // glyph is cut at the edge of the visible area.
+        let readingWidth = proxy.size.width * 0.9
+        let width = PoemColumn.width(forReadingWidth: readingWidth)
         // The base spacing of the window times the reader's multiplier: the
         // measure, the line centres and the drawn stack all share one value.
         let spacing = CGFloat(PoemSpacing.spacing(base: Double(proxy.size.height * 0.012),
@@ -257,7 +264,7 @@ struct BreakContentView: View {
         // complete poem reads at the position of the reader.
         let followOffset = maxOffset
         let followAnchorY: CGFloat? = session.mode == .full ? nil : frontierCenter
-        PoemReadingViewport(width: width,
+        PoemReadingViewport(width: readingWidth,
                             height: viewportHeight,
                             contentHeight: layout.contentHeight,
                             // The top only fades where the poem has actually
@@ -286,6 +293,7 @@ struct BreakContentView: View {
                 PoemBreakView(session: session,
                               font: font,
                               color: model.foregroundColor,
+                              width: width,
                               spacing: spacing,
                               geometry: geometry,
                               focusController: state.poemFocus)
@@ -515,6 +523,8 @@ struct PoemBreakView: View {
     let session: PoemBreakSession
     let font: Font
     let color: Color
+    /// The column the text is drawn in.
+    let width: CGFloat
     /// The spacing between the lines of the poem.
     let spacing: CGFloat
     /// The measured geometry of the body.
@@ -530,6 +540,7 @@ struct PoemBreakView: View {
                 PoemFocusedLine(text: line,
                                 opacity: index < opacities.count ? opacities[index] : 1,
                                 font: font, color: color,
+                                width: width,
                                 animate: emphasis.following && !emphasis.reduceMotion)
             }
         }
@@ -540,21 +551,44 @@ struct PoemBreakView: View {
 /// with a soft handover while the follow moves the focus: the size, the
 /// weight and the spacing of the type stay exactly where they are, and a
 /// review moves the brightness without any trailing animation.
+///
+/// The line is drawn in the column of the body — the width the body was
+/// measured in — and it keeps the whole height it needs: a verse that wraps
+/// shows every row of it, down to the last character.
 struct PoemFocusedLine: View {
     let text: String
     let opacity: Double
     let font: Font
     let color: Color
+    /// The column the line is drawn in.
+    let width: CGFloat
     /// True when the handover between lines animates (the follow, without
     /// reduced motion).
     let animate: Bool
 
     var body: some View {
-        Text(text)
-            .font(font)
-            .multilineTextAlignment(.center)
-            .foregroundColor(color.opacity(opacity))
-            .animation(animate ? Tween.emphasisHandover : nil, value: opacity)
+        if text.isEmpty {
+            // A blank line of the poem keeps the spacing of the stanzas and
+            // carries no type: the measurement gives it no height, so the
+            // drawn row has none either.
+            Color.clear
+                .frame(width: width, height: 0)
+                .accessibilityHidden(true)
+        } else {
+            Text(text)
+                .font(font)
+                // The rows of a wrapped verse follow each other with the
+                // leading of the face; the verses themselves keep the spacing
+                // of the stack, which is the larger gap.
+                .lineSpacing(0)
+                .multilineTextAlignment(.center)
+                .foregroundColor(color.opacity(opacity))
+                // The line keeps the height it needs: a constrained stack never
+                // squeezes a row of text away.
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: width)
+                .animation(animate ? Tween.emphasisHandover : nil, value: opacity)
+        }
     }
 }
 
@@ -605,6 +639,7 @@ struct PoemRevealView: View {
                     PoemFocusedLine(text: line,
                                     opacity: index < opacities.count ? opacities[index] : 1,
                                     font: font, color: color,
+                                    width: width,
                                     animate: emphasis.following && !emphasis.reduceMotion)
                 }
             }
@@ -672,9 +707,17 @@ struct SoftEdgePoemLine: View {
     var body: some View {
         Text(text)
             .font(font)
+            // The rows of a wrapped verse follow each other with the
+            // leading of the face; the verses themselves keep the spacing
+            // of the stack, which is the larger gap.
+            .lineSpacing(0)
             .multilineTextAlignment(.center)
             .foregroundColor(color.opacity(lineOpacity))
-            .frame(maxWidth: .infinity)
+            // The line keeps the height it needs and is drawn in the column
+            // of the body: the edge sits on a real place of the line, and a
+            // wrapped verse shows every row of it.
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: availableWidth)
             .mask(edgeMask)
             .animation(animate ? Tween.emphasisHandover : nil, value: lineOpacity)
     }

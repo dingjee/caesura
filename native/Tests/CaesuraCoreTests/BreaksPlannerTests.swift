@@ -23,6 +23,31 @@ enum BreaksPlannerTests {
         TestRunner.register("planner: manual finish keeps window phase until finished", manualFinish)
         TestRunner.register("planner: strict mode blocks skip but postpone allowed in window", strictGate)
         TestRunner.register("planner: timeToNextBreak includes notification lead", timeToNextBreakMath)
+        TestRunner.register("planner: a pause ends with the app and is never stored", pauseEndsWithTheApp)
+    }
+
+    /// A pause belongs to the running process: nothing of it reaches the
+    /// settings file, and a new process over the same settings starts
+    /// unpaused and plans its breaks again.
+    private static func pauseEndsWithTheApp() throws {
+        let dir = SettingsStoreTests.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("config.json")
+        let store = SettingsStore(url: url)
+        let planner = BreaksPlanner(clock: ManualClock(), settings: store)
+        planner.nextBreak()
+        planner.pause(1)
+        try expectTrue(planner.isPaused)
+
+        let written = try SettingsValue.from(jsonObject: try Data(contentsOf: url)).objectValue
+        try expectNotNil(written, "the settings file must stay a JSON object")
+        try expectNil(written?["paused"], "the pause must not be stored")
+        try expectNil(written?["isPaused"], "the pause must not be stored")
+
+        let restarted = BreaksPlanner(clock: ManualClock(), settings: SettingsStore(url: url))
+        try expectFalse(restarted.isPaused, "a pause must not survive the app")
+        restarted.nextBreak()
+        try expectNotNil(restarted.scheduler.reference, "breaks must be planned again after a restart")
     }
 
     private static func makePlanner(_ clock: ManualClock, values: [String: SettingsValue]) -> BreaksPlanner {

@@ -17,17 +17,23 @@ reading. Source and feedback: [dingjee/caesura](https://github.com/dingjee/caesu
 ## Using Caesura
 
 Launch `Caesura.app` and look for the two-slash menu bar icon. The menu opens
-Preferences, the current poem, and pause/resume controls. While breaks run, it
-also offers one direct item per break type — "Skip n min — start a Mini/Long
+Preferences, the current poem, and the pause controls. Pausing is one toggle —
+**Pause breaks**, with a checkbox that shows whether breaks are paused right
+now, and the menu bar icon changes with it (the two slashes become the pause
+bars). One click pauses, the next click resumes; the pause belongs to the
+running app, so it ends when Caesura quits and a restart always begins
+unpaused. Timed pauses stay in the shortcuts and in the command line
+(`pause -d 1h`, `until morning`). While breaks run, the menu also offers one
+direct item per break type — "Skip n min — start a Mini/Long
 break now" — that starts that break at once; the minutes are shown only for
 the type that is planned right now, and a type without an exact plan starts
 without a number. By default, a short
 pause lasts 20 seconds and starts every 10 minutes; every third pause is a
 5-minute long pause. Preferences changes the schedule, displays, background,
-sounds, the number of full-poem repetitions (0–9, default 2) and the poem
+sounds, the number of full-poem repetitions (0–9, default 2), the poem
 line spacing (a 1.0–2.0 multiplier of the base spacing, default 1.2 — a new
 value reaches the next break, and the reading window applies it when it is
-reopened).
+reopened) and the duration of the reveal that opens a break.
 
 The catalog contains 465 public-domain poems. Seasonal lines and author
 anniversaries influence selection. Opening **Current poem** reads the full text
@@ -48,7 +54,9 @@ brightens the old lines back. Moving the pointer away lets them fade out
 softly, and pointing at the hidden text calls the poem back with a brief
 gentle fade-in (about a quarter of a second, seeded from its current
 brightness) until the break ends. The reading area's scroll bar is a slim white
-capsule without a track. Reduced Motion keeps the focus hierarchy without the
+capsule without a track. Long verses wrap at word boundaries within the reading
+area. Continuation lines sit closer together than separate verses.
+Reduced Motion keeps the focus hierarchy without the
 transitions; Increased Contrast raises the brightness floor behind the focus.
 Once a poem is complete it is shown in full on that break and repeated the
 configured number of times (the "1 + n" readings: one unlocking break plus 0–9,
@@ -70,9 +78,15 @@ buttons, request Accessibility permission or maintain per-site adapters.
 
 A break opens with a soft radial reveal: the blurred background and the poem
 appear together in one wave that crosses the display boundaries, and they leave
-the same way — about 900 ms to open and 700 ms to close, on a dedicated curve
-that starts and ends at rest, so the wave neither bursts out of the origin nor
-pops its last pixels. The centre of the wave is your pointer: it is read once
+the same way — about 1.6 s to open and 1.25 s to close by default, on a
+dedicated curve that starts and ends at rest, so the wave neither bursts out of
+the origin nor pops its last pixels. Preferences ▸ Appearance ▸ Break reveal
+sets how long the opening wave takes (0.3–5 s, default 1.6 s); the closing wave
+keeps its share of that time, and the next break uses the new duration.
+The edge of the wave is a wide, gradual fade: the
+blurred material and the poem arrive along a broad band that is at rest at
+both ends, so there is no rim where the wave begins and none where it ends.
+The centre of the wave is your pointer: it is read once
 per frame, every display shares that one centre, and the wave covers the last
 corner of the last display from wherever the pointer is. The wave never
 repeats itself and never bounces. When the break ends, the pointer is read
@@ -205,6 +219,10 @@ trial. It can retire the previous `dist/Stretchly.app` copy, stops only its exac
 executable, unregisters the obsolete login registration through the replacement's
 stable identity, and restores the old app if replacement or restart fails.
 A previously running trial is restarted, with one CLI socket and one scheduler.
+The replacement is safe on its own: the previous bundle is moved aside for the
+swap only and restored when the swap or the verification fails. No persistent
+rollback copy is kept — `dist/` holds the trial alone, and the owned copies of
+earlier revisions are pruned after every successful install.
 
 `dist/Caesura.app` is the only long-term trial entry point: the installer
 creates no `/Applications` copy, alias or symlink, and nothing is written to

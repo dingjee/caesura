@@ -67,6 +67,9 @@ enum PoemProbe {
         write(image: reading, to: directory.appendingPathComponent("poem-window.png"))
 
         var cases: [[String: Any]] = []
+        // The column the text is drawn in: the window measures and draws the
+        // body in it, so the probe does the same.
+        let column = PoemColumn.width(forReadingWidth: width)
         for (name, session) in sessions() {
             let preview = session.preview
             let lines = session.mode == .full ? session.lines : preview.lines
@@ -77,7 +80,7 @@ enum PoemProbe {
             let layout = PoemBodyLayoutResolver.natural(
                 lines: lines,
                 natural: BreakTypography.size(.body, forHeight: height),
-                width: width,
+                width: column,
                 height: budget,
                 spacing: spacing,
                 font: { size in
@@ -116,6 +119,7 @@ enum PoemProbe {
                                                 offset: 0,
                                                 fadesTop: false) {
                     PoemBreakView(session: session, font: poemFont, color: .white,
+                                  width: column,
                                   spacing: spacing, geometry: geometry,
                                   focusController: focusController)
                 })
@@ -126,7 +130,7 @@ enum PoemProbe {
                                                 offset: max(0, layout.contentHeight - viewport),
                                                 fadesTop: layout.overflows) {
                     PoemRevealView(preview: preview, font: poemFont, nsFont: poemNsFont,
-                                   color: .white, width: width, spacing: spacing,
+                                   color: .white, width: column, spacing: spacing,
                                    geometry: geometry, focusController: focusController)
                 })
             }
@@ -144,7 +148,7 @@ enum PoemProbe {
             let bodyLayout = PoemBodyLayoutResolver.natural(
                 lines: lines,
                 natural: BreakTypography.size(.body, forHeight: height),
-                width: width * 0.9,
+                width: PoemColumn.width(forReadingWidth: width * 0.9),
                 height: height * 0.38,
                 spacing: height * 0.012,
                 font: { size in
@@ -190,7 +194,8 @@ enum PoemProbe {
             write(hosted: content, size: CGSize(width: 900, height: 600),
                   to: directory.appendingPathComponent("\(name)-break.png"))
 
-            // The frontier line alone: its pixels show the soft edge.
+            // The frontier line alone: its pixels show the soft edge. The
+            // line is drawn in the column the body draws it in.
             var ink: [Double] = []
             var edgeStartX = -1.0
             var edgeWidth = -1.0
@@ -201,13 +206,13 @@ enum PoemProbe {
                     SoftEdgePoemLine(text: line, edgeOffset: preview.softEdgeOffset,
                                      font: font, nsFont: nsFont, color: .white,
                                      lineOpacity: 1,
-                                     availableWidth: width,
+                                     availableWidth: column,
                                      animate: false)
-                        .frame(width: width, height: 120)
+                        .frame(width: column, height: 120)
                 }
                 ink = write(image: lineView, to: directory.appendingPathComponent("\(name)-line.png"))
                 let edge = PoemSoftEdgeGeometry.edge(text: line, edgeOffset: preview.softEdgeOffset,
-                                                     nsFont: nsFont, availableWidth: width)
+                                                     nsFont: nsFont, availableWidth: column)
                 edgeStartX = edge?.startX ?? -1
                 edgeWidth = edge?.width ?? -1
             }
@@ -542,7 +547,7 @@ enum PoemProbe {
             let layout = PoemBodyLayoutResolver.natural(
                 lines: lines,
                 natural: BreakTypography.size(.body, forHeight: 200),
-                width: 180,
+                width: PoemColumn.width(forReadingWidth: 180),
                 height: 200 * 0.38,
                 spacing: spacing,
                 font: { size in BreakTypography.serifFont(size: size, weight: .medium, italic: true) })
@@ -598,7 +603,7 @@ enum PoemProbe {
         let completeLayout = PoemBodyLayoutResolver.natural(
             lines: completeLines,
             natural: BreakTypography.size(.body, forHeight: 200),
-            width: 180,
+            width: PoemColumn.width(forReadingWidth: 180),
             height: 200 * 0.38,
             spacing: 200 * 0.012,
             font: { size in BreakTypography.serifFont(size: size, weight: .medium, italic: true) })

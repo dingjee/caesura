@@ -311,6 +311,9 @@ final class BreakSession: NSObject, NSWindowDelegate {
         }
         // The pointer is read once: the wave has one origin for every display.
         let pointer = NSEvent.mouseLocation
+        // The pace of the wave is the preference of the reader; Reduced Motion
+        // keeps its short fade whatever the preference says (the driver).
+        let entryMillis = BreakRevealTiming.millis(settings: settings)
         let driver = BreakRevealDriver(
             origin: GlobalPoint(x: pointer.x, y: pointer.y),
             targetFrames: frames.map {
@@ -318,7 +321,9 @@ final class BreakSession: NSObject, NSWindowDelegate {
                            width: $0.size.width, height: $0.size.height)
             },
             reduceMotion: reduceMotion,
-            regularWindows: regularWindows)
+            regularWindows: regularWindows,
+            entryMillis: entryMillis,
+            exitMillis: BreakRevealTiming.exitMillis(forEntryMillis: entryMillis))
         revealDriver = driver
 
         for (index, screen) in screens.enumerated() {

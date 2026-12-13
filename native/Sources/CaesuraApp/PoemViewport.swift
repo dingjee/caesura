@@ -2,6 +2,30 @@ import AppKit
 import SwiftUI
 import CaesuraCore
 
+/// The width of the column the poem's text is drawn in.
+///
+/// The text lives in the reading viewport, and the vertical scroll bar of
+/// the viewport takes a gutter from the width it shows. The column keeps
+/// that gutter free on both sides, so the text is measured and drawn in
+/// the width it really has: no glyph is cut at the edge of the visible
+/// area, and the wrap of the measurement is the wrap of the drawing.
+enum PoemColumn {
+    /// The gutter the vertical scroll bar takes from the reading width.
+    ///
+    /// The legacy scroll bar reserves it beside the text, the overlay one
+    /// floats above it. The wider of the two is kept free, so the column
+    /// fits in both.
+    static let gutter: CGFloat = NSScroller.scrollerWidth(for: .regular,
+                                                           scrollerStyle: .legacy)
+
+    /// The column of a reading viewport of the given width.
+    static func width(forReadingWidth readingWidth: CGFloat) -> CGFloat {
+        // A whole point keeps the column on the pixel grid, and the extra
+        // point is the room the rounding of the viewport may need.
+        max(0, floor(readingWidth) - 2 * gutter - 1)
+    }
+}
+
 /// The measurement of a poem body.
 ///
 /// The window measures the body with CoreText: the measured height decides

@@ -34,6 +34,92 @@ expect(alpha(early, 64, 24) > 70 && alpha(early, 64, 24) < 160, "early centre em
 let large = RadialMaskRaster.image(origin: origin, radius: 100, feather: 48, bounds: CGRect(x:0,y:0,width:7680,height:2160))!
 expect(max(large.width, large.height) <= 256, "raster allocation bounded")
 
+// ---------------------------------------------------------------------------
+// The soft edge of the wave: the wide, gradual transition.
+//
+// The edge of the wave is the band of the feather width that falls from the
+// opaque interior to the clear exterior. Its profile is smooth: the raster
+// follows the curve of the core (`RadialReveal.alpha`) and not a straight
+// line, so the transition has no kink where the opaque interior meets the
+// fade and none where the fade reaches the clear exterior.
+//
+// The core is compiled into this probe (it is Foundation-only), so the real
+// pixels of the production raster are compared with the profile of the real
+// core — the two may not drift apart.
+// ---------------------------------------------------------------------------
+
+/// The alpha of the profile of the core at a distance from the origin.
+func coreAlpha(distance: CGFloat, radius: CGFloat, feather: CGFloat) -> Int {
+    Int((RadialReveal.alpha(distance: Double(distance), radius: Double(radius),
+                             feather: Double(feather)) * 255).rounded())
+}
+/// The alpha of a raster at a distance from the origin of the wave, along
+/// the horizontal ray to the right. The gradient is evaluated at the centre
+/// of the pixel, so the profile is compared at that distance.
+func rasterAlpha(_ image: CGImage, origin: CGPoint, scale: CGFloat, scaleY: CGFloat,
+                 distance: CGFloat) -> Int? {
+    let px = Int((origin.x + distance) * scale)
+    let py = Int(origin.y * scaleY)
+    guard px >= 0, px < image.width, py >= 0, py < image.height else { return nil }
+    return alpha(image, px, py)
+}
+
+let softBounds = CGRect(x: 0, y: 0, width: 960, height: 540)
+let softOrigin = CGPoint(x: 140, y: 110)
+let softRadius: CGFloat = 220
+let softFeather: CGFloat = 96
+let softRaster = RadialMaskRaster.image(origin: softOrigin, radius: softRadius,
+                                        feather: softFeather, bounds: softBounds)!
+let softScale = CGFloat(softRaster.width) / softBounds.width
+let softScaleY = CGFloat(softRaster.height) / softBounds.height
+// The whole band, sampled pixel by pixel: the rendered profile has to be
+// the profile of the core.
+var profileError = 0
+var profileTotal = 0
+var sampled = 0
+for step in 0...44 {
+    let distance = softRadius * CGFloat(step) / 44
+    let px = Int((softOrigin.x + distance) * softScale)
+    let py = Int(softOrigin.y * softScaleY)
+    guard px >= 0, px < softRaster.width, py >= 0, py < softRaster.height else { continue }
+    let centre = hypot((CGFloat(px) + 0.5) / softScale - softOrigin.x,
+                       (CGFloat(py) + 0.5) / softScaleY - softOrigin.y)
+    let difference = abs(alpha(softRaster, px, py)
+                          - coreAlpha(distance: centre, radius: softRadius,
+                                      feather: softFeather))
+    profileError = max(profileError, difference)
+    profileTotal += difference
+    sampled += 1
+}
+expect(sampled == 45, "the soft edge is sampled along the whole band")
+// Core Graphics samples the gradient a fraction of a pixel away from the
+// centre of the pixel, so the rendered value may differ a little from the
+// profile of the core — but only a little: a straight line would miss the
+// profile by up to 24 of 255 steps.
+expect(profileError <= 8,
+       "the rendered soft edge follows the smooth profile of the core (off by \(profileError))")
+expect(sampled > 0 && profileTotal / sampled <= 3,
+       "the rendered soft edge follows the smooth profile of the core on average")
+// The band of the edge is wide and gradual: it is opaque at its inner rim,
+// clear at its outer rim and at rest at both ends — five percent into the
+// band the fade has barely begun, five percent before its outer rim it is
+// nearly over. A straight line would show 0.95 and 0.05 there.
+let innerRim = rasterAlpha(softRaster, origin: softOrigin, scale: softScale,
+                           scaleY: softScaleY, distance: softRadius - softFeather - 1)
+expect(innerRim == 255, "the soft edge is opaque at its inner rim (got \(innerRim ?? -1))")
+let outerRim = rasterAlpha(softRaster, origin: softOrigin, scale: softScale,
+                           scaleY: softScaleY, distance: softRadius + 1)
+expect(outerRim == 0, "the soft edge is clear at its outer rim (got \(outerRim ?? -1))")
+let fadeStart = rasterAlpha(softRaster, origin: softOrigin, scale: softScale,
+                            scaleY: softScaleY, distance: softRadius - softFeather * 0.95)
+expect(fadeStart ?? 0 > 247, "the soft edge starts at rest (got \(fadeStart ?? -1))")
+let fadeEnd = rasterAlpha(softRaster, origin: softOrigin, scale: softScale,
+                          scaleY: softScaleY, distance: softRadius - softFeather * 0.05)
+expect(fadeEnd ?? 255 < 8, "the soft edge ends at rest (got \(fadeEnd ?? -1))")
+let fadeMiddle = rasterAlpha(softRaster, origin: softOrigin, scale: softScale,
+                             scaleY: softScaleY, distance: softRadius - softFeather * 0.5)
+expect(abs((fadeMiddle ?? 0) - 128) <= 8, "the middle of the band is the middle of the range")
+
 // The wave of a real window: the raster stays bounded while the window is
 // much larger, so the plan radius is measured in points and the scaled CTM
 // maps it onto the small raster. The corner of the window sits exactly one

@@ -14,8 +14,9 @@ import CaesuraCore
 /// wave always reaches the last corner of the last display — however far the
 /// pointer moved.
 ///
-/// The driver lives only while the wave runs — entry (~900 ms), an optional
-/// dismissal tail (~700 ms) and nothing in between — and owns its timer and
+/// The driver lives only while the wave runs — the entry (the preference of
+/// the reader, about a second and a half by default), an optional dismissal
+/// tail (a share of it) and nothing in between — and owns its timer and
 /// its mask rasters; everything is disposed when the animation settles (see
 /// `settle()` and `finishExit()`). Between the waves there is no timer and no
 /// pointer read at all: an idle break costs nothing.
@@ -80,6 +81,11 @@ final class BreakRevealDriver {
     private var animTo: Double = 1
     private var animStartedAt: Int64 = 0
     private var animDurationMillis: Int64 = 0
+    /// How long the opening wave of this break takes (the preference of the
+    /// reader, `BreakRevealTiming`).
+    private let entryMillis: Int64
+    /// How long the dismissal of this break takes.
+    private let exitMillis: Int64
     /// Settles the driver once the exit tail is done; invoked with the last
     /// frame, after the windows are ordered out and the masks are gone.
     private var exitCompletion: (() -> Void)?
@@ -98,14 +104,22 @@ final class BreakRevealDriver {
     /// presentation, `targetFrames` the frames (in the shared global space) of
     /// every window that joins the wave. The centre is read again on every
     /// frame of the wave, so it follows the pointer from the first frame on.
+    ///
+    /// `entryMillis` and `exitMillis` are the durations of the wave (the
+    /// preference of the reader); they default to the shared tokens, so the
+    /// offscreen probes keep the documented default.
     init(origin: GlobalPoint, targetFrames: [GlobalRect],
          reduceMotion: Bool, regularWindows: Bool,
+         entryMillis: Int64 = TransitionTokens.breakEntryMillis,
+         exitMillis: Int64 = TransitionTokens.breakExitMillis,
          pointer: @escaping () -> NSPoint = { NSEvent.mouseLocation },
          now: @escaping () -> Int64 = { UptimeClock().nowMillis }) {
         self.origin = origin
         self.targetFrames = targetFrames
         self.reduceMotion = reduceMotion
         self.style = (reduceMotion || regularWindows) ? .opacity : .radial
+        self.entryMillis = entryMillis
+        self.exitMillis = exitMillis
         self.pointer = pointer
         self.now = now
     }
@@ -215,12 +229,15 @@ final class BreakRevealDriver {
 
     // MARK: - Timing
 
+    /// The opening wave keeps its own pace whatever the preference says when
+    /// the system asks for less movement: Reduced Motion answers with a short
+    /// fade, never with a longer wave.
     private var entryDurationMillis: Int64 {
-        reduceMotion ? TransitionTokens.smallFeedbackMillis : TransitionTokens.breakEntryMillis
+        reduceMotion ? TransitionTokens.smallFeedbackMillis : entryMillis
     }
 
     private var exitDurationMillis: Int64 {
-        reduceMotion ? TransitionTokens.smallFeedbackMillis : TransitionTokens.breakExitMillis
+        reduceMotion ? TransitionTokens.smallFeedbackMillis : exitMillis
     }
 
     /// The curve of the wave, entering and exiting alike: the dedicated

@@ -27,17 +27,57 @@
   instance and answers with the identity of the process that is really
   running — its bundle, its executable, the system media policy and the
   allowed applications.
+- A preference for the pace of the radial reveal of a break: Preferences ▸
+  Appearance ▸ Break reveal offers a slider for how long the opening wave
+  takes (0.3–5 s, step 0.1 s, default 1.6 s). The closing wave keeps its
+  share of that time (700 ms of 900 ms, never faster than the small feedback
+  of the app), Reduced Motion always answers with its short fade, a missing
+  or unsafe value falls back to the default and a value outside the range is
+  clamped when it is read — the stored value is never rewritten. The next
+  break uses the new duration; a running break keeps the one it started with.
 
 ### Changed
 
+- Pausing breaks is one toggle in the menu bar menu: **Pause breaks** carries
+  a checkbox that shows whether breaks are paused right now, and one click
+  flips it. The menu bar icon changes with the pause at once — the two
+  slashes become the pause bars in every icon style — and the item's symbol
+  says what the next click does. The pause belongs to the running app: it is
+  never written to the settings, it ends when Caesura quits, and a restart
+  always begins unpaused and plans its breaks again.
+- The radial reveal of a break is slower and adjustable: the opening wave
+  takes about 1.6 s by default (it was about 900 ms) and the closing wave
+  about 1.25 s (it was about 700 ms), both on the same at-rest ripple curve,
+  the same pointer-following centre, the same multi-display wave and the same
+  short fade under Reduced Motion. Preferences ▸ Appearance ▸ Break reveal
+  sets the duration of the opening wave.
+- The pause toggle, the slower reveal and its preference were written with AI
+  assistance (OpenCode) and verified locally: the core suite covers the
+  duration policy, the icon that follows the pause and the pause that ends
+  with the app; no window or menu was opened on a display during the checks.
+- The edge of the radial reveal of a break is a wide, gradual fade now: the
+  blurred background and the poem arrive along a broad band — a sixth of the
+  reach of the wave — whose profile is at rest at both ends, so the wave has
+  no rim where it begins and none where it ends. The band keeps the same
+  proportion on every display, never gets narrower than before and never
+  grows so wide that a break spends the whole wave inside the fade. The
+  blurred background and the poem still arrive by one and the same disc, the
+  hidden and full endpoints stay exact, and the timing of the wave, the
+  pointer-following centre, the multi-display
+  wave, the plain fade of Reduced Motion and the cancellation of a running
+  wave are unchanged.
+- The softer edge of the reveal and the removal of the persistent rollback were
+  written with AI assistance (OpenCode) and verified locally: the check
+  compares the rendered pixels of the mask with the profile of the core, and
+  the core suite covers the plan of the wave.
 - The reading focus of the poem follows the reading position itself: the top
   of the poem reads at its first line, its end at its last one, and the
   wheel, the trackpad, the slider, the track and the keyboard all place the
   focus the same way. The newest words of a growing poem stay the brightest
   focus — including on its very first appearance.
 - Every transition of the app shares one set of durations and one small
-  family of gentle curves: the reveal of a break (about 900 ms in, 700 ms
-  out, on its dedicated wave curve that starts and ends at rest — the ripple
+  family of gentle curves: the reveal of a break (on its dedicated wave curve
+  that starts and ends at rest — the ripple
   neither bursts out of its origin nor pops its last pixels), the brightness
   handover between the
   lines of a poem (300 ms) and the small feedback of the menu bar (250–300 ms).
@@ -145,14 +185,29 @@
   background and the poem are revealed by one and the same disc — at the same
   global point, with the same feather and the same hidden and full endpoints —
   and no part of the background survives outside the wave. The timing of the
-  wave (about 900 ms in, 700 ms out), the pointer-following centre, the plain
+  wave, the pointer-following centre, the plain
   fade of Reduced Motion and the cancellation of a running wave are unchanged.
 - This fix and its documentation were written with AI assistance (OpenCode)
   and verified locally; the check renders the mask of the real AppKit
   consumer offscreen and compares it with the mask of the poem.
+- Long verses in the break window wrap before the scrollbar and retain their
+  final words and punctuation. Continuation lines sit closer together than
+  separate verses. Implemented with OpenCode and verified offscreen.
 
 ### Removed
 
+- The submenu of pause durations that **Pause breaks** used to open (30
+  minutes, 1 hour, 2 hours, 5 hours, until morning, indefinitely): the item
+  is a toggle with a checkbox now, so resting the pointer on it no longer
+  opens and reopens a submenu. The timed pauses stay in the shortcuts and in
+  the command line (`pause -d 1h`, until morning), and the separate
+  "Resume breaks" item is gone with the submenu — the toggle resumes.
+- The persistent application rollback: the copies of earlier revisions that
+  were kept beside the trial in `dist/` are gone, and the installer prunes
+  them after every successful install. The replacement of the trial is safe
+  on its own — the previous bundle is moved aside for the swap only and is
+  restored when the swap or the verification fails — so exactly one usable
+  trial remains without a second copy of the application.
 - The quiet "Back to the newest words" entry of the reading viewport, with
   its style, its strings, the resume it triggered and the probe that guarded
   it. The reading position belongs to the reader alone.

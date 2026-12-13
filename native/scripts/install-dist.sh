@@ -12,11 +12,13 @@
 # CAESURA_NATIVE_DATA_DIR inside the staging directory. A trial that is
 # currently running is terminated gracefully by its exact executable path —
 # never by name — and restarted after the verified replacement. The previous
-# bundle is moved aside inside dist/ and removed only after the new bundle
-# verifies; a failed move or verification restores it, so exactly one usable
-# trial remains. The staging directory carries a .caesura-project marker with
-# this repo root (the same proof test.sh writes) so clean.sh can verify
-# ownership of leftover staging directories.
+# bundle is moved aside inside dist/ only for the swap and removed as soon as
+# the new bundle verifies; a failed move or verification restores it, so
+# exactly one usable trial remains. No persistent rollback copy is kept: the
+# owned copies of earlier revisions (dist/Caesura.app.rollback-*) are pruned
+# after every successful install. The staging directory carries a
+# .caesura-project marker with this repo root (the same proof test.sh writes)
+# so clean.sh can verify ownership of leftover staging directories.
 #
 # Usage: native/scripts/install-dist.sh [--dry-run]
 
@@ -47,6 +49,9 @@ fi
 STAGE_PREFIX="caesura-trial-stage"
 MARKER=".caesura-project"
 DRY_RUN=0
+# LaunchServices: a bundle that leaves its place is unregistered, so the
+# dock, the Spotlight and the login registration do not keep a stale entry.
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -100,6 +105,26 @@ exact_pids() {
   return 0
 }
 
+# Removes the owned persistent rollback copies of earlier revisions.
+#
+# The replacement is safe on its own — the previous bundle is moved aside for
+# the swap and restored when the swap or the verification fails — so a stale
+# copy of an older revision is not kept any more. Only the copies this
+# project owns (dist/Caesura.app.rollback-*) are removed; nothing else in
+# dist/ is touched.
+prune_owned_rollbacks() {
+  local candidate
+  while IFS= read -r candidate; do
+    [[ -n "$candidate" && -e "$candidate" ]] || continue
+    echo "== removing the owned rollback copy: $candidate =="
+    if [[ -x "$LSREGISTER" ]]; then
+      "$LSREGISTER" -u "$candidate" || true
+    fi
+    rm -rf -- "$candidate"
+  done < <(find "$DIST" -maxdepth 1 -name "$APP_NAME.app.rollback-*" -print 2>/dev/null)
+  return 0
+}
+
 # Polls until no process with the exact executable path remains.
 # wait_for_pids <executable-path> <half-second-limit> — fails when it survives.
 wait_for_pids() {
@@ -122,8 +147,9 @@ if [[ $DRY_RUN -eq 1 ]]; then
   echo "[dry-run] verify staged bundle: plutil -lint, Caesura + caesura-cli executable, resource bundle, codesign --verify"
   echo "[dry-run] verify staged binary: CAESURA_NATIVE_DATA_DIR=<stage>/selfcheck <stage>/$APP_NAME.app/Contents/MacOS/Caesura version → 'Caesura version …', exit 0"
   echo "[dry-run] stop: SIGTERM to pids of exactly $PREVIOUS_PROCESS_BIN (wait up to 10s; abort and leave the old trial if it survives)"
-  echo "[dry-run] swap: mv '$PREVIOUS_TRIAL' '$DIST/$APP_NAME.app.removed-<timestamp>' (when present) → mv staged → '$TRIAL'; rollback restores the backup if the move or the verification fails"
+  echo "[dry-run] swap: mv '$PREVIOUS_TRIAL' '$DIST/$APP_NAME.app.removed-<timestamp>' (when present) → mv staged → '$TRIAL'; the backup restores the previous bundle if the move or the verification fails"
   echo "[dry-run] swap: remove only this invocation's backup after the installed bundle verifies"
+  echo "[dry-run] prune: remove the owned persistent rollback copies '$DIST/$APP_NAME.app.rollback-*' after the installed bundle verifies"
   echo "[dry-run] restart: open '$TRIAL' (only when it was running before) and confirm the exact path is running again"
   exit 0
 fi
@@ -254,11 +280,14 @@ fi
 COMMITTED=1
 if [[ -n "$ASIDE" ]]; then
   echo "== removing the replaced trial copy: $ASIDE =="
-  LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
   if [[ "$PREVIOUS_TRIAL" != "$TRIAL" && -x "$LSREGISTER" ]]; then
     "$LSREGISTER" -u "$ASIDE" || true
   fi
   rm -rf -- "$ASIDE"
 fi
+
+# The installed bundle is verified and running: the owned persistent rollback
+# copies of earlier revisions are not kept any more.
+prune_owned_rollbacks
 
 echo "Installed: $TRIAL"
