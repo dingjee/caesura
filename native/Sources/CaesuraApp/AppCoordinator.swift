@@ -45,6 +45,10 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     private let mediaPlayback = SystemMediaPlaybackController()
 
     private var breakSession: BreakSession?
+    /// Counts the breaks that started. The dismissal of a break ends the media
+    /// pause only when no newer break began in the meantime: a newer break
+    /// inherits the pause, and its own dismissal ends it.
+    private var breakSerial = 0
     private var preferencesWindow: OwnedWindow?
     /// The window with the poem of the rotation.
     private var poemWindow: OwnedWindow?
@@ -724,16 +728,27 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The appearance the break window is drawn with: the Theme setting of the
+    /// app — the system theme, unless Light or Dark is forced. The backdrop
+    /// material and the glass controls of the window follow it, and so does
+    /// the black/white colour.
+    private var breakTheme: BreakAppearance.Theme {
+        BreakAppearance.Theme(appearance: NSApp.effectiveAppearance)
+    }
+
     private func makeBreakModel(mini: Bool, started: Int64, ideaMini: String,
                                 ideaLongTitle: String, ideaLongText: String,
                                 poem: PoemBreakSession?) -> BreakContentView.Model {
-        let color = settings.getString(mini ? "miniBreakColor" : "mainColor")
-        let background = Utils.backgroundColor(color: color,
-                                               transparentMode: settings.getBool("transparentMode"),
-                                               opacity: settings.getDouble("opacity"))
-        // The readable foreground follows the luminance of the break background, not
-        // the appearance of the application (legacy: white text, black on Snow white).
-        let foreground = Utils.foregroundColor(forBackground: color)
+        // One palette for the window: the custom colour or the black/white of
+        // the theme, the background mode, and the ink that stays readable on
+        // it. It is captured with the break: a theme change reaches the next one.
+        let palette = BreakAppearance.palette(
+            color: settings.getString(mini ? "miniBreakColor" : "mainColor"),
+            followsTheme: settings.getBool(BreakAppearance.followsThemeKey),
+            theme: breakTheme,
+            transparent: settings.getBool("transparentMode"),
+            opacity: settings.getDouble("opacity"),
+            opaque: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
         return BreakContentView.Model(
             mini: mini,
             ideaMini: ideaMini,
@@ -747,11 +762,11 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
                 planner.postponesNumber < Int(settings.getMillis(mini ? "microbreakPostponesLimit" : "breakPostponesLimit")) &&
                 settings.getMillis(mini ? "microbreakPostponesLimit" : "breakPostponesLimit") > 0,
             postponableDurationPercent: settings.getDouble(mini ? "microbreakPostponableDurationPercent" : "breakPostponableDurationPercent"),
-            backgroundColor: Color(hex: background) ?? .teal,
-            foregroundColor: Color(hex: foreground) ?? .white,
+            backgroundColor: Color(hex: palette.background) ?? .teal,
+            foregroundColor: Color(hex: palette.ink) ?? .white,
             danger: health.danger,
             breakHealthMode: settings.getBool("breakHealthMode"),
-            themeColor: color,
+            themeColor: palette.color,
             blank: false,
             showClock: settings.getBool("currentTimeInBreaks"),
             clockFontSize: settings.getDouble("currentTimeInBreaksFontSize"),
@@ -768,14 +783,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     /// timeline. The showing is not counted again and the session keeps its
     /// token: a replay never allocates a new one.
     private func rebasedPoemSession(_ session: PoemBreakSession, started: Int64) -> PoemBreakSession {
-        PoemBreakSession(poemId: session.poemId, title: session.title, author: session.author,
-                         lines: session.lines, mini: session.mini, startedAt: started,
-                         durationMillis: settings.getMillis(session.mini ? "microbreakDuration" : "breakDuration"),
-                         kind: session.kind, mode: session.mode,
-                         revealedBefore: session.revealedBefore, revealedAfter: session.revealedAfter,
-                         totalWords: session.totalWords,
-                         extraRepeatsAtStart: session.extraRepeatsAtStart,
-                         extraRepeatsLimit: session.extraRepeatsLimit, token: session.token)
+        session.rebased(startedAt: started,
+                        durationMillis: settings.getMillis(session.mini ? "microbreakDuration" : "breakDuration"))
     }
 
     private func startMicrobreak() {
@@ -826,19 +835,14 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         // and the idle screen saver must not bring the lock screen up behind
         // it, so the break ends on the desktop it covered.
         displaySleep.begin()
-        // Start a cancellable system media pause for this break. The backend
-        // follows the system media session, independently of window focus.
-        pauseMediaPlaybackIfNeeded()
-        session.show(screens: screenManager.targetScreens(),
-                     contentScreen: screenManager.contentDisplayScreen(),
-                     settings: settings)
+        // The break runs from here on, so nothing else starts while it waits
+        // for its media pause; its deadline is rebased when it shows.
         breakSession = session
+        breakSerial &+= 1
         registerEndBreakShortcut()
         planner.breakStarted(shouldPlaySound: true)
         Log.info("Caesura: starting Mini break")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-            self?.captureWindowShots(tag: "mini-break")
-        }
+        presentBreak(session: session, tag: "mini-break")
         rescheduleDriver()
         statusBar.refresh()
     }
@@ -926,21 +930,42 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         // and the idle screen saver must not bring the lock screen up behind
         // it, so the break ends on the desktop it covered.
         displaySleep.begin()
-        // Start a cancellable system media pause for this break. The backend
-        // follows the system media session, independently of window focus.
-        pauseMediaPlaybackIfNeeded()
-        session.show(screens: screenManager.targetScreens(),
-                     contentScreen: screenManager.contentDisplayScreen(),
-                     settings: settings)
+        // The break runs from here on, so nothing else starts while it waits
+        // for its media pause; its deadline is rebased when it shows.
         breakSession = session
+        breakSerial &+= 1
         registerEndBreakShortcut()
         planner.longBreakStarted(shouldPlaySound: true)
         Log.info("Caesura: starting Long break")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-            self?.captureWindowShots(tag: "long-break")
-        }
+        presentBreak(session: session, tag: "long-break")
         rescheduleDriver()
         statusBar.refresh()
+    }
+
+    /// Opens the windows of a prepared break.
+    ///
+    /// The system media is paused before the first frame of the reveal: the
+    /// break waits for the pause attempt — the wait is bounded, so a helper
+    /// that hangs can never hold a break back — and shows when it is over. A
+    /// break that was ended while it waited never shows.
+    private func presentBreak(session: BreakSession, tag: String) {
+        pauseMediaPlaybackIfNeeded { [weak self, weak session] in
+            guard let self, let session, self.breakSession === session else { return }
+            session.show(screens: self.screenManager.targetScreens(),
+                         contentScreen: self.screenManager.contentDisplayScreen(),
+                         settings: self.settings,
+                         started: SystemClock().nowMillis)
+            // The break lasts its full duration from its first frame.
+            if session.mini {
+                self.planner.breakStarted(shouldPlaySound: true)
+            } else {
+                self.planner.longBreakStarted(shouldPlaySound: true)
+            }
+            self.rescheduleDriver()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                self?.captureWindowShots(tag: tag)
+            }
+        }
     }
 
     private func configureSessionCallbacks(session: BreakSession) {
@@ -1140,25 +1165,40 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     private func completeBreak(mini: Bool, shouldPlaySound: Bool, outcome: BreakSession.Outcome) {
         unregisterEndBreakShortcut()
         displaySleep.end()
-        mediaPlayback.endBreak()
         if shouldPlaySound && !settings.getBool("silentNotifications") {
             audio.play(value: settings.getString(mini ? "miniBreakAudio" : "longBreakAudio"))
         }
+        let session = breakSession
+        let serial = breakSerial
+        breakSession = nil
         // The reason of the end is kept on the session: a break that was skipped
         // or cancelled must never count the poem of the break as revealed.
-        breakSession?.end(outcome: outcome)
-        breakSession?.close()
-        breakSession = nil
+        session?.end(outcome: outcome)
+        // The media stays paused through the closing wave and plays again when
+        // the windows are gone. A newer break owns the media by then, so the
+        // dismissal of an older break never ends the pause of the newer one.
+        session?.close { [weak self] in
+            guard let self, self.breakSerial == serial else { return }
+            self.mediaPlayback.endBreak()
+        }
     }
 
     private var mediaAllowedBundleIdentifiers: Set<String> {
         Set(MediaAllowedApplication.parse(settings.get(MediaAllowedApplication.settingKey)).map(\.id))
     }
 
-    private func pauseMediaPlaybackIfNeeded() {
+    /// Starts the cancellable system media pause of a break. The backend
+    /// follows the system media session, independently of window focus.
+    /// `completion` runs on the main thread when the pause attempt is over
+    /// (at once when media pause is off).
+    private func pauseMediaPlaybackIfNeeded(completion: @escaping () -> Void) {
         // Preserve the stored preference while broadening it to system media.
-        guard settings.getBool("pauseFullscreenVideo") else { return }
-        mediaPlayback.beginBreak(allowedBundleIdentifiers: mediaAllowedBundleIdentifiers)
+        guard settings.getBool("pauseFullscreenVideo") else {
+            completion()
+            return
+        }
+        mediaPlayback.beginBreak(allowedBundleIdentifiers: mediaAllowedBundleIdentifiers,
+                                 completion: completion)
     }
 
     private func postponeCurrentBreak(mini: Bool) {
@@ -1620,6 +1660,13 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             AppPaths.audioDirectory().path,
             "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
         ]
+    }
+}
+
+extension BreakAppearance.Theme {
+    /// The theme an appearance is drawn with.
+    init(appearance: NSAppearance) {
+        self = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
     }
 }
 

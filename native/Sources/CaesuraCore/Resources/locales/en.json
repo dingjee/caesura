@@ -91,6 +91,10 @@
     },
     "theme": {
       "appearance": "Appearance:",
+      "appTheme": "Theme",
+      "breakColour": "Break colour",
+      "breakColourSystem": "Black/white (follows the theme)",
+      "breakColourSystemInfo": "White in the light theme, black in the dark one — the system theme unless you force Light or Dark above. A translucent break is drawn at least {{percent}}% opaque, so the text stays readable over any desktop.",
       "greenClouds": "Green clouds",
       "autumnBeBlessed": "Autumn be blessed",
       "graphiteCrystal": "Graphite crystal",

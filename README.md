@@ -30,7 +30,9 @@ the type that is planned right now, and a type without an exact plan starts
 without a number. By default, a short
 pause lasts 20 seconds and starts every 10 minutes; every third pause is a
 5-minute long pause. Preferences changes the schedule, displays, background,
-sounds, the number of full-poem repetitions (0–9, default 2), the poem
+the colour of the breaks (any colour of the system colour picker, or
+black/white that follows the theme), sounds, the
+number of full-poem repetitions (0–9, default 2), the poem
 line spacing (a 1.0–2.0 multiplier of the base spacing, default 1.2 — a new
 value reaches the next break, and the reading window applies it when it is
 reopened) and the duration of the reveal that opens a break.
@@ -70,7 +72,12 @@ schedule. Strict Mode restricts dismissal; Manual Finish waits for your action.
 An optional media feature pauses the current macOS Now Playing session during
 Mini and Long breaks, then resumes only the same playback that Caesura paused.
 It covers audio and video that participate in system media controls, including
-normal and fullscreen browser playback. Settings → Breaks → Media during breaks
+normal and fullscreen browser playback. The pause is sent before the break
+opens and the resume after its closing wave is gone, so media never plays
+under the reveal; the break waits for the pause only for a moment and lasts
+its full time from its first frame. A pause counts as soon as its command was
+sent — a player whose state follows late, as browsers do, is still resumed.
+Settings → Breaks → Media during breaks
 lets you add or remove apps that keep playing. Spotify and the local AlgerMusic
 trial are allowed by default. The allowlist affects media only, not scheduling.
 The backend uses a bundled MediaRemote bridge; it does not inspect website
@@ -99,6 +106,25 @@ behind the poem. Every transition of the app — the reveal of the break, the
 brightness handover between the lines of a poem and the small feedback of the
 menu bar — answers to one shared set of durations and one small family of
 gentle curves, with a dedicated at-rest curve for the wave.
+
+### Break colours
+
+A break is painted with one palette, captured when it opens: the custom colour
+or the black/white of the theme, the background mode (Solid, Translucent or
+Frosted) and the ink that reads on it.
+
+Black/white follows the appearance the window is drawn with — the system theme,
+unless Light or Dark is forced in Preferences ▸ Appearance ▸ Theme — so its
+blurred backdrop and glass controls always agree with it; a theme change
+reaches the next break. A custom colour is an explicit choice and never changes
+with the theme.
+
+A translucent black or white lets the desktop through and would drift towards
+whatever is behind it. It is therefore drawn at least as opaque as the text
+needs to stay readable over any desktop (about half, the exact share comes from
+the contrast rule); the opacity you set is kept, and a custom colour is drawn
+exactly as chosen. The scroller of the reading area carries the ink of the
+verses, so it stays visible on a white break too.
 
 ## Build and verification
 
@@ -317,7 +343,10 @@ provenance and credits; both documents ship inside the application bundle.
 Focus detection is a heuristic. Media pause covers applications that report a
 Now Playing session to macOS; applications outside that system remain
 uncontrolled. MediaRemote is a private framework, so OS updates may require
-bridge maintenance. Unavailable or ambiguous session state is left untouched.
+bridge maintenance. A pause is resumed only while the very same session with
+the very same item is found paused; a session that plays again, another
+application or another item is left untouched, and so is a session that can no
+longer be read. Quitting Caesura during a break leaves the media paused.
 Physical display hot-plug and sleep/lock need manual integration verification.
 Distribution is not notarized. Report issues with the macOS version,
 CPU architecture, build revision and relevant logs with private data removed.

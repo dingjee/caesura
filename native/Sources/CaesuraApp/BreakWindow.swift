@@ -185,7 +185,10 @@ final class BreakSession: NSObject, NSWindowDelegate {
     }
 
     let mini: Bool
-    let model: BreakContentView.Model
+    /// The content of the break. The timeline of the break (`started`) is
+    /// rebased when the windows open: a break may wait for its media pause
+    /// before it shows, and it lasts its full duration from its first frame.
+    private(set) var model: BreakContentView.Model
     /// True when the break may count a showing of the poem. A replay of the
     /// last break shows the same poem again and must not count it twice.
     let countsPoemShowing: Bool
@@ -193,6 +196,9 @@ final class BreakSession: NSObject, NSWindowDelegate {
     private var didCountPoemShowing = false
     /// Why the break ended (`.running` while it runs).
     private(set) var outcome: Outcome = .running
+    /// True once the windows of the break are on the screen. A break that is
+    /// still waiting for its media pause is running but not presented.
+    private(set) var isPresented = false
     private(set) var windows: [BreakWindow] = []
     private(set) var states: [BreakWindowState] = []
     /// The states of the windows that show the break content (one per display).
@@ -249,18 +255,31 @@ final class BreakSession: NSObject, NSWindowDelegate {
     /// `screens` are the displays the break is shown on; `contentScreen` is the display
     /// that carries the break content. `contentScreen == nil` means every screen shows
     /// the content (legacy `breakContentScreen: all`).
-    func show(screens: [NSScreen], contentScreen: NSScreen?, settings: SettingsStore) {
+    ///
+    /// `started` is the instant the timeline of the break begins: the windows
+    /// open now, so the countdown, the poem and the deadline of the break all
+    /// count from the first frame — not from the moment the break was prepared.
+    func show(screens: [NSScreen], contentScreen: NSScreen?, settings: SettingsStore,
+              started: Int64? = nil) {
+        if let started {
+            model.started = started
+            model.poem = model.poem?.rebased(startedAt: started)
+        }
         states = []
         // A new break discards the tail of the last one: a stale tail must
         // never touch the windows of this break.
         BreakRevealDriver.discardPendingTail()
         presentWindows(screens: screens, contentScreen: contentScreen, settings: settings)
+        isPresented = true
     }
 
     /// Re-creates the windows after a display layout change (hot-plug). The break
     /// deadline, the countdown and the manual-await phase are preserved: only the
     /// windows are replaced.
     func relayout(screens: [NSScreen], contentScreen: NSScreen?, settings: SettingsStore) {
+        // A break that still waits for its media pause is not on the screen
+        // yet: it opens with the layout of the moment it shows.
+        guard isPresented else { return }
         // The wave of the old windows is discarded at once: a rebuilt window
         // must never be touched by a stale completion.
         revealDriver?.cancel()
@@ -418,7 +437,13 @@ final class BreakSession: NSObject, NSWindowDelegate {
     /// Ends the break: the countdown and every callback stop right now. Only
     /// the visual tail of the reveal may remain — the driver keeps the old
     /// windows alive until its last frame and orders them out there.
-    func close() {
+    ///
+    /// `completion` runs exactly once, when the windows are really gone: after
+    /// the last frame of the tail, or right away when no tail runs (a
+    /// cancelled break, a break that was never presented). The media that was
+    /// paused for the break plays again with it. A tail that a newer break
+    /// discards never completes: that break owns the media by then.
+    func close(completion: (() -> Void)? = nil) {
         states.forEach { $0.stop() }
         states.removeAll()
         contentStates.removeAll()
@@ -442,6 +467,13 @@ final class BreakSession: NSObject, NSWindowDelegate {
         let discarded = onWindowDiscarded
         onWindowDiscarded = nil
 
+        var reported = false
+        let report = {
+            guard !reported else { return }
+            reported = true
+            completion?()
+        }
+
         var tailStarted = false
         if let driver, outcome != .cancelled {
             // The tail reports the discarded windows itself, right before it
@@ -450,6 +482,7 @@ final class BreakSession: NSObject, NSWindowDelegate {
             tailStarted = driver.beginDismissal { [oldWindows] in
                 // The tail kept the old windows alive until this frame.
                 _ = oldWindows
+                report()
             }
         } else {
             // A cancelled break ends at once: the wave is discarded and the
@@ -462,6 +495,7 @@ final class BreakSession: NSObject, NSWindowDelegate {
             discarded?(index, window)
             window.orderOut(nil)
         }
+        report()
     }
 
     var hasVisibleWindow: Bool {

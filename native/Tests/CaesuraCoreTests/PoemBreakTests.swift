@@ -12,6 +12,7 @@ enum PoemBreakTests {
         TestRunner.register("poem break: reduced motion appears and disappears at once", timelineReduceMotion)
         TestRunner.register("poem break: the poem is gone when the break ends", timelineFollowsTheBreak)
         TestRunner.register("poem break: the kind and the mode of a session are two things", kindAndMode)
+        TestRunner.register("poem break: a rebased session keeps everything but its timeline", rebasedSession)
     }
 
     // MARK: Helpers
@@ -79,6 +80,36 @@ enum PoemBreakTests {
         try expectEqual(repeating.revealedBefore, repeating.revealedAfter,
                         "a repetition reveals nothing new")
         try expectEqual(repeating.totalWords, 3)
+    }
+
+    /// A session on another timeline: the poem, its words, its kind and its
+    /// token stay, only the start (and, when it is given, the duration) change.
+    /// A break that waited for its media pause starts with its first frame;
+    /// the replay of the last break starts again with the current duration.
+    static func rebasedSession() throws {
+        let poem = makePoem(lines: twoLines)
+        let original = PoemBreakSession(poemId: poem.id, title: poem.title, author: poem.author,
+                                        lines: poem.lines, mini: true, startedAt: 1_000,
+                                        durationMillis: 3_000, kind: .advancing, mode: .revealing,
+                                        revealedBefore: 2, revealedAfter: 6, totalWords: 11,
+                                        extraRepeatsAtStart: 1, extraRepeatsLimit: 2, token: 77)
+        let later = original.rebased(startedAt: 1_500)
+        try expectEqual(later.startedAt, 1_500)
+        try expectEqual(later.durationMillis, 3_000, "the duration stays when none is given")
+        try expectEqual(later.token, 77, "the token of the session stays")
+        try expectEqual(later.kind, original.kind)
+        try expectEqual(later.mode, original.mode)
+        try expectEqual(later.revealedBefore, 2)
+        try expectEqual(later.revealedAfter, 6)
+        try expectEqual(later.extraRepeatsAtStart, 1)
+        try expectEqual(later.extraRepeatsLimit, 2)
+        try expectEqual(later.lines, twoLines)
+
+        let replay = original.rebased(startedAt: 9_000, durationMillis: 20_000)
+        try expectEqual(replay.startedAt, 9_000)
+        try expectEqual(replay.durationMillis, 20_000)
+        try expectEqual(replay.token, 77, "a replay never allocates a new token")
+        try expectEqual(replay.poemId, original.poemId)
     }
 
     /// The CLI names the parts of a break it wants to change; the parts it does

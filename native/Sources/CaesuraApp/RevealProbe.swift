@@ -106,6 +106,7 @@ enum RevealProbe {
             followOffset: nil, followAnchorY: nil,
             geometry: geometry, userScrolled: false, initialFraction: nil,
             focusController: controller, contentKey: "probe-scroller",
+            tint: .white,
             content: { Color.clear }))
         contentWindow.setBreakContent(hosted)
         let contentDriver = BreakRevealDriver(

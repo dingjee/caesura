@@ -405,8 +405,54 @@ else
   echo "  SKIP  first-run toast: main-display opt-in was not provided"
 fi
 
+# ==============================================================================
+echo
+echo "== profile 9: black/white follows the theme =="
+# ==============================================================================
+# The colour of the break follows the theme the window is drawn with: black in
+# the dark theme, white in the light one. The break waits for a manual finish,
+# so the capture shows the settled window and its pixels can be read.
+median_luma() {
+  python3 "$ROOT/native/scripts/png-stats.py" "$1" \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["median"])'
+}
+run_black_white() {
+  local name="$1"
+  local theme="$2"
+  local data="$WORK/data9$name"
+  local shots="$SHOTS/black-white-$name"
+  mkdir -p "$shots"
+  printf '%s' "$BASE_CONFIG" | write_config "$data"
+  patch_config "$data/config.json" \
+    "{\"breakColorFollowsTheme\": true, \"themeSource\": \"$theme\", \"miniBreakManualFinish\": true, \"microbreakDuration\": 6000}"
+  start_app "$data" CAESURA_SHOTS_DIR="$shots"
+  sleep 1
+  "$CLI" --data-dir "$data" mini
+  sleep 8
+  check "$name theme: the break waits for its manual finish" \
+    log_contains "entering manual finish phase" "$LOG"
+  local shot
+  shot="$(ls "$shots" 2>/dev/null | grep '^manual-await-' | head -1)"
+  check "$name theme: the break window is captured" test -n "$shot"
+  if [[ -n "$shot" ]]; then
+    local median
+    median="$(median_luma "$shots/$shot")"
+    echo "  median luma of $shot: $median"
+    if [[ "$name" == "dark" ]]; then
+      check "dark theme: the break is black" test "$median" -le 20
+    else
+      check "light theme: the break is white" test "$median" -ge 235
+    fi
+  fi
+  cp "$LOG" "$EVIDENCE/logs/profile9-black-white-$name.log"
+  stop_app
+}
+run_black_white dark dark
+run_black_white light light
+
 # --- keep the evidence --------------------------------------------------------
 cp "$SHOTS"/*.png "$EVIDENCE/screenshots/" 2>/dev/null || true
+cp "$SHOTS"/black-white-*/*.png "$EVIDENCE/screenshots/" 2>/dev/null || true
 
 echo
 echo "== summary =="

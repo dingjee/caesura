@@ -287,6 +287,9 @@ struct BreakContentView: View {
                             initialFraction: state.poemUserScrolled ? state.poemReaderOffset : nil,
                             focusController: state.poemFocus,
                             contentKey: contentKey,
+                            // The scroller belongs to the verses: it carries
+                            // their ink, whatever the background is.
+                            tint: NSColor(model.foregroundColor).usingColorSpace(.sRGB) ?? .white,
                             onHoverChanged: { state.setPoemHover($0, region: .body) },
                             onReaderScrolled: { state.noteUserScroll($0) }) {
             if session.mode == .full {

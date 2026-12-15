@@ -192,6 +192,21 @@ final class PreferencesController: ObservableObject {
             self.snapshot = self.settings.values
         })
     }
+
+    /// The colour of the breaks: any colour of the system colour panel. The
+    /// setting stays the "#RRGGBB" string every theme is stored in, so an
+    /// existing value keeps its meaning. A colour that did not change is not
+    /// written again — the panel reports every step of a drag.
+    func themeColor() -> Binding<Color> {
+        Binding(get: { [weak self] in
+            Color(hex: self?.settings.getString("mainColor") ?? "") ?? Color(hex: "#478484") ?? .teal
+        }, set: { [weak self] newValue in
+            guard let self, let hex = newValue.hexString else { return }
+            guard hex != self.settings.getString("mainColor") else { return }
+            self.coordinator?.saveSetting(key: "mainColor", value: .string(hex))
+            self.snapshot = self.settings.values
+        })
+    }
 }
 
 /// The three background modes of the Appearance page.
@@ -221,7 +236,6 @@ struct PreferencesView: View {
                 Text(t("preferences.nav.general")).tag(0)
                 Text(t("preferences.nav.breaks")).tag(1)
                 Text(t("preferences.nav.appearance")).tag(2)
-                Text(t("preferences.nav.about")).tag(3)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -243,8 +257,7 @@ struct PreferencesView: View {
                     switch tab {
                     case 0: settingsTab
                     case 1: scheduleTab
-                    case 2: themeTab
-                    default: aboutTab
+                    default: themeTab
                     }
                 }
                 .padding(16)
@@ -286,6 +299,11 @@ struct PreferencesView: View {
                           format: { value in "×" + value.formatted(.number.precision(.fractionLength(1))) })
             Toggle(t("preferences.settings.monitorIdleTime"), isOn: controller.bool("naturalBreaks"))
             Toggle(t("preferences.settings.monitorDnd"), isOn: controller.invertedBool("monitorDnd"))
+            // The update check is the only preference the removed About page
+            // carried; it stays reachable here, so nothing is lost with it.
+            if !controller.settings.getBool("disableAppUpdateFeatures") {
+                Toggle(t("preferences.about.checkNewVersion"), isOn: controller.bool("checkNewVersion"))
+            }
             // Language selection UI is paused (English-only release); the
             // `language` setting, Localization.setLanguage and the bundled
             // locale files stay, so restoring the picker is a one-place change.
@@ -433,6 +451,12 @@ struct PreferencesView: View {
         VStack(alignment: .leading, spacing: 16) {
             GroupBox(label: Text(t("preferences.theme.appearance")).font(.headline)) {
                 VStack(alignment: .leading, spacing: 10) {
+                    Picker(t("preferences.theme.appTheme"), selection: controller.string("themeSource")) {
+                        Text("System").tag("system")
+                        Text("Light").tag("light")
+                        Text("Dark").tag("dark")
+                    }
+                    .frame(width: 260)
                     Picker(t("preferences.theme.background"), selection: controller.backgroundMode()) {
                         Text(t("preferences.theme.backgroundSolid")).tag(BackgroundMode.solid)
                         Text(t("preferences.theme.backgroundTranslucent")).tag(BackgroundMode.translucent)
@@ -446,19 +470,21 @@ struct PreferencesView: View {
                                       range: 0...100, step: 1,
                                       format: { "\(Int($0.rounded()))%" })
                     }
-                    ForEach([("#478484", "preferences.theme.greenClouds"),
-                             ("#633738", "preferences.theme.autumnBeBlessed"),
-                             ("#ffffff", "preferences.theme.snowWhite"),
-                             ("#1D1F21", "preferences.theme.graphiteCrystal"),
-                             ("#A49898", "preferences.theme.coffeeKisses"),
-                             ("#567890", "preferences.theme.morningSwim")], id: \.0) { hex, key in
-                        HStack {
-                            Circle().fill(Color(hex: hex) ?? .gray).frame(width: 16, height: 16)
-                            Radio(title: t(key), selected: controller.settings.getString("mainColor") == hex) {
-                                controller.coordinator?.saveSetting(key: "mainColor", value: .string(hex))
-                                controller.snapshot = controller.settings.values
-                            }
-                        }
+                    // Any colour of the system colour panel, in place of the
+                    // fixed list of themes — or the black/white of the theme,
+                    // which keeps the custom colour for later.
+                    ColorPicker(t("preferences.theme.breakColour"),
+                                selection: controller.themeColor(),
+                                supportsOpacity: false)
+                        .disabled(controller.settings.getBool(BreakAppearance.followsThemeKey))
+                    Toggle(t("preferences.theme.breakColourSystem"),
+                           isOn: controller.bool(BreakAppearance.followsThemeKey))
+                    if controller.settings.getBool(BreakAppearance.followsThemeKey) {
+                        Text(controller.localization.t("preferences.theme.breakColourSystemInfo",
+                                                       options: ["percent": BreakAppearance.themeReadablePercent]))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Toggle(t("preferences.theme.enableSounds"), isOn: Binding(
                         get: { !controller.settings.getBool("silentNotifications") },
@@ -500,46 +526,11 @@ struct PreferencesView: View {
                         Text(t("preferences.theme.trayIconStyleProgress")).tag("progress")
                     }
                     .frame(width: 260)
-                    Picker("Appearance", selection: controller.string("themeSource")) {
-                        Text("System").tag("system")
-                        Text("Light").tag("light")
-                        Text("Dark").tag("dark")
-                    }
-                    .frame(width: 260)
                 }
                 .padding(6)
             }
         }
     }
-
-    // MARK: About tab
-
-    private var aboutTab: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Image(systemName: "text.quote")
-                .font(.system(size: 40))
-                .foregroundStyle(.teal)
-            Text("Caesura")
-                .font(.title)
-            Text("A pause for poetry.")
-                .font(.title2)
-            Text("\(t("preferences.about.version")): \(AppPaths.version)")
-            Link("Source and feedback", destination: URL(string: "https://github.com/dingjee/caesura")!)
-            Link("Releases", destination: URL(string: "https://github.com/dingjee/caesura/releases")!)
-            if !controller.settings.getBool("disableAppUpdateFeatures") {
-                Toggle(t("preferences.about.checkNewVersion"), isOn: controller.bool("checkNewVersion"))
-            }
-            Text("BSD-2-Clause · Caesura contributors")
-                .foregroundStyle(.secondary)
-            Text("Includes work by Jan Hovancik and contributors; see ThirdPartyNotices.txt.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(PoemCatalog.attribution)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
 }
 
 /// Stepper row with a short explanation and the current number.
@@ -590,23 +581,6 @@ struct LabeledSlider: View {    var label: String
                 .frame(width: 110, alignment: .trailing)
                 .foregroundStyle(.secondary)
         }
-    }
-}
-
-struct Radio: View {
-    var title: String
-    var selected: Bool
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                Text(title)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 

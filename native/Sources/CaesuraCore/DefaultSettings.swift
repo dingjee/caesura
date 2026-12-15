@@ -59,7 +59,7 @@ public enum SettingsPolicy {
         "showTrayMenuInStrictMode", "disableAppUpdateFeatures", "hidePreferencesFileLocation",
         "hideStrictModePreferences", "miniBreakManualFinish", "longBreakManualFinish",
         "breakHealthMode", "openAtLogin", "_migratedOpenAtLogin",
-        "pauseFullscreenVideo"
+        "pauseFullscreenVideo", BreakAppearance.followsThemeKey
     ]
 
     public static let stringKeys: Set<String> = [
@@ -158,6 +158,10 @@ public enum DefaultSettings {
         "breakPostponableDurationPercent": .int(30),
         "mainColor": .string("#478484"),
         "miniBreakColor": .string("#478484"),
+        // Native-only: the colour of the breaks follows the theme (white in
+        // the light theme, black in the dark one) instead of the custom
+        // colour, which is kept.
+        BreakAppearance.followsThemeKey: .bool(false),
         "transparentMode": .bool(false),
         "blurredBackground": .bool(false),
         "opacity": .double(0.9),

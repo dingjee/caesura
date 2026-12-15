@@ -35,6 +35,16 @@
   or unsafe value falls back to the default and a value outside the range is
   clamped when it is read — the stored value is never rewritten. The next
   break uses the new duration; a running break keeps the one it started with.
+- A black/white break colour that follows the theme: Preferences ▸ Appearance ▸
+  Break colour offers the system colour picker for any colour, or **Black/white
+  (follows the theme)** — white in the light theme, black in the dark one (the
+  system theme, unless Light or Dark is forced). The custom colour is kept for
+  when the option is switched off again. A break is painted with one palette —
+  colour, background mode and readable ink — captured when it opens; a
+  translucent black/white is drawn at least as opaque as the text needs to stay
+  readable over any desktop (WCAG AA, about half), the opacity you set is kept,
+  and a custom colour is drawn exactly as chosen. The scroller of the reading
+  area carries the ink of the verses, so it stays visible on a white break too.
 
 ### Changed
 
@@ -175,9 +185,35 @@
 - The macOS implementation becomes the standalone project's `main` snapshot.
 - Update checks and feedback links target `dingjee/caesura`.
 - Default content is poetry; optional user-provided content remains supported.
+- Preferences ▸ Appearance shows the appearance of the app (System/Light/Dark)
+  in the Appearance group instead of the menu bar group, next to the
+  background, the colour of the breaks and the sounds.
+- The media pause/resume ordering, the pause that counts once its command was
+  sent, the simplified Preferences and the black/white break colour were
+  written with AI assistance (OpenCode) and verified locally: the media
+  controller is driven by its own harness with a fake transport (no real media
+  is read or controlled), the core suite covers the timeline of a break that
+  starts with its first frame and the palette of a break, and the installed
+  trial was replaced after the checks.
 
 ### Fixed
 
+- A media session that was paused for a break plays again when the break is
+  over, even when the player reported the pause late. The pause counts as soon
+  as its command was sent — the state of a browser may follow later than the
+  short confirmation of the helper — and it is watched for a few seconds until
+  the session shows it. The end of the break reads the session again when it
+  cannot be read or when the helper refuses the resume, and sends the resume
+  again while the very same session with the very same item is still paused.
+  Only a fresh read decides: a session that plays again, another application
+  and another item are left untouched, exactly as before. (The installed trial
+  had logged nine breaks with a sent but unconfirmed pause and no resume.)
+- The system media is paused before a break opens and resumed after its closing
+  wave is gone: the reveal never runs over playing media any more. The break
+  waits for the pause only for a moment (a helper that hangs cannot hold it
+  back) and lasts its full duration from its first frame. A cancelled break
+  ends the pause at once, and the dismissal of a break never ends the pause of
+  a newer one.
 - The blurred background of a break follows the wave of the reveal again
   instead of showing a grey strip: the mask image of the wave now carries the
   cap insets AppKit needs, so the material mask of the effect view maps the
@@ -196,6 +232,14 @@
 
 ### Removed
 
+- The About page of Preferences. The version, the links and the licence notes
+  are not shown in the app any more — the licence and the third-party notices
+  still ship inside the application bundle (`LICENSE.txt`,
+  `ThirdPartyNotices.txt`). The one preference it carried, the automatic check
+  for app updates, moved to Preferences ▸ General.
+- The fixed list of six break colours: Preferences ▸ Appearance ▸ Break colour
+  opens the system colour picker instead, and the setting keeps its `#RRGGBB`
+  value.
 - The submenu of pause durations that **Pause breaks** used to open (30
   minutes, 1 hour, 2 hours, 5 hours, until morning, indefinitely): the item
   is a toggle with a checkbox now, so resting the pointer on it no longer

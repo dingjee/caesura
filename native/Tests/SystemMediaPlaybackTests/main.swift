@@ -26,6 +26,11 @@ final class FakeMediaSource: SystemMediaSessionSource {
     private var reads = 0
     private var nextReadGate: DispatchSemaphore?
     private var nextPauseGate: DispatchSemaphore?
+    private var nextPlayGate: DispatchSemaphore?
+    /// The answers of the next reads; an empty script reads the session as it is.
+    private var readScript: [SystemMediaSession?] = []
+    /// The outcomes of the next plays; an empty script answers with `playOutcome`.
+    private var playScript: [MediaCommandOutcome] = []
 
     /// Signalled when a read of a session begins.
     let readStarted = DispatchSemaphore(value: 0)
@@ -33,6 +38,50 @@ final class FakeMediaSource: SystemMediaSessionSource {
     let pauseStarted = DispatchSemaphore(value: 0)
     /// Signalled when a play begins.
     let playStarted = DispatchSemaphore(value: 0)
+
+    /// False when a command must leave the session as it is, so that the test
+    /// decides what the state does after it.
+    var appliesCommandState: Bool {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return commandChangesState
+        }
+        set {
+            lock.lock()
+            commandChangesState = newValue
+            lock.unlock()
+        }
+    }
+    private var commandChangesState = true
+
+    /// The answers of the next reads (nil = no session), consumed one by one.
+    var nextReads: [SystemMediaSession?] {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return readScript
+        }
+        set {
+            lock.lock()
+            readScript = newValue
+            lock.unlock()
+        }
+    }
+
+    /// The outcomes of the next plays, consumed one by one.
+    var nextPlayOutcomes: [MediaCommandOutcome] {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return playScript
+        }
+        set {
+            lock.lock()
+            playScript = newValue
+            lock.unlock()
+        }
+    }
 
     /// The session that the next read returns.
     var session: SystemMediaSession? {
@@ -141,6 +190,23 @@ final class FakeMediaSource: SystemMediaSessionSource {
         gate?.signal()
     }
 
+    /// Holds the next play until it is released.
+    func blockNextPlay() {
+        drain(playStarted)
+        lock.lock()
+        nextPlayGate = DispatchSemaphore(value: 0)
+        lock.unlock()
+    }
+
+    /// Releases the held play.
+    func releaseNextPlay() {
+        lock.lock()
+        let gate = nextPlayGate
+        nextPlayGate = nil
+        lock.unlock()
+        gate?.signal()
+    }
+
     /// Removes the signals that are left over.
     private func drain(_ semaphore: DispatchSemaphore) {
         while semaphore.wait(timeout: .now()) == .success {}
@@ -150,7 +216,8 @@ final class FakeMediaSource: SystemMediaSessionSource {
         lock.lock()
         reads += 1
         let gate = nextReadGate
-        let session = currentSession
+        var session = currentSession
+        if !readScript.isEmpty { session = readScript.removeFirst() }
         lock.unlock()
         readStarted.signal()
         // The gate is not cleared here: the release of the test clears it, so
@@ -166,11 +233,12 @@ final class FakeMediaSource: SystemMediaSessionSource {
         lists.append(allowedBundleIdentifiers)
         let outcome = pauseOutcome
         let gate = nextPauseGate
+        let changesState = commandChangesState
         lock.unlock()
         pauseStarted.signal()
         if let gate { gate.wait() }
         // The system reports the state of the media after the command.
-        if case .sent(let after) = outcome, let after {
+        if changesState, case .sent(let after) = outcome, let after {
             setPlaying(after)
         }
         return outcome
@@ -181,11 +249,15 @@ final class FakeMediaSource: SystemMediaSessionSource {
         lock.lock()
         plays.append(expected)
         lists.append(allowedBundleIdentifiers)
-        let outcome = playOutcome
+        var outcome = playOutcome
+        if !playScript.isEmpty { outcome = playScript.removeFirst() }
+        let gate = nextPlayGate
+        let changesState = commandChangesState
         lock.unlock()
         playStarted.signal()
+        if let gate { gate.wait() }
         // The system reports the state of the media after the command.
-        if case .sent(let after) = outcome, let after {
+        if changesState, case .sent(let after) = outcome, let after {
             setPlaying(after)
         }
         return outcome
@@ -217,6 +289,17 @@ enum SystemMediaPlaybackTests {
                            processIdentifier: process,
                            mediaItemIdentifier: item,
                            isPlaying: playing)
+    }
+
+    /// Pumps the main run loop until the condition holds: the completions of
+    /// the controller arrive on the main queue.
+    static func waitOnMain(timeout: TimeInterval = 5, until condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else { return false }
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        return true
     }
 
     static func run() -> [String: Bool] {
@@ -295,20 +378,20 @@ enum SystemMediaPlaybackTests {
                 && !controller.didPause
         }
 
-        // 7. A pause that is not confirmed is not remembered: nothing is
-        //    resumed after the break.
+        // 7. A pause the state never confirms is owned (its command was sent)
+        //    but never resumed while the session plays: nothing is sent.
         do {
             let source = FakeMediaSource()
             source.session = session()
             source.pauseOutcomeValue = .sent(playingAfter: true)
-            let controller = SystemMediaPlaybackController(source: source)
+            let controller = SystemMediaPlaybackController(source: source, pauseConfirmationWindow: 0.1)
             controller.beginBreak(allowedBundleIdentifiers: [])
             controller.waitForPendingWork()
-            let notRemembered = !controller.didPause
+            let owned = controller.didPause
             controller.endBreak()
             controller.waitForPendingWork()
-            checks["unconfirmedPauseIsNotResumed"] = notRemembered
-                && source.playRequests.isEmpty
+            checks["unconfirmedPauseThatKeepsPlayingIsNotResumed"] = owned
+                && source.playRequests.isEmpty && !controller.didPause
         }
 
         // 8. A refused pause is not remembered either.
@@ -552,6 +635,28 @@ enum SystemMediaPlaybackTests {
                 && source.pauseRequests.count == 1 && source.playRequests.isEmpty
         }
 
+        // 24. A pause the helper did not see confirmed, whose state follows a
+        //     moment later (a browser), is owned and resumed.
+        do {
+            let source = FakeMediaSource()
+            source.blockNextPause()
+            source.session = session()
+            source.pauseOutcomeValue = .sent(playingAfter: true)
+            source.appliesCommandState = false
+            let controller = SystemMediaPlaybackController(source: source, pauseConfirmationWindow: 2)
+            controller.beginBreak(allowedBundleIdentifiers: [])
+            let pausing = source.pauseStarted.wait(timeout: .now() + 5) == .success
+            // The browser pauses a moment after the command was sent.
+            source.session = session(playing: false)
+            source.releaseNextPause()
+            controller.waitForPendingWork()
+            let owned = controller.didPause
+            controller.endBreak()
+            controller.waitForPendingWork()
+            checks["lateConfirmedPauseIsResumed"] = pausing && owned
+                && source.playRequests.count == 1 && !controller.didPause
+        }
+
         // 25. An application that is added to the list of the applications
         //     that keep playing while its media is paused: the pause the
         //     backend owns is released, and the resume is sent without the
@@ -604,6 +709,142 @@ enum SystemMediaPlaybackTests {
             "{\"action\":\"play\",\"result\":\"sent\",\"playingAfter\":1}")
         checks["numericConfirmationIsNotABoolean"] = numericConfirmation != nil
             && numericConfirmation?.playingAfter == nil
+
+        // 27. The end of a break reads the session again when the first read
+        //     fails: a transient failure does not strand the pause.
+        do {
+            let source = FakeMediaSource()
+            source.session = session()
+            let controller = SystemMediaPlaybackController(source: source)
+            controller.beginBreak(allowedBundleIdentifiers: [])
+            controller.waitForPendingWork()
+            let paused = controller.didPause
+            source.nextReads = [nil]
+            controller.endBreak()
+            controller.waitForPendingWork()
+            checks["resumeSurvivesAFailedRead"] = paused && source.playRequests.count == 1
+                && !controller.didPause
+        }
+
+        // 28. The helper refuses the resume once (it saw something else than
+        //     the read right before it): the pause is not given up.
+        do {
+            let source = FakeMediaSource()
+            source.session = session()
+            let controller = SystemMediaPlaybackController(source: source)
+            controller.beginBreak(allowedBundleIdentifiers: [])
+            controller.waitForPendingWork()
+            source.nextPlayOutcomes = [.refused("the system refused the command"),
+                                       .sent(playingAfter: true)]
+            controller.endBreak()
+            controller.waitForPendingWork()
+            checks["refusedResumeIsTriedAgain"] = source.playRequests.count == 2
+                && !controller.didPause
+        }
+
+        // 29. A session that can never be read again: nothing is sent and the
+        //     pause is given up.
+        do {
+            let source = FakeMediaSource()
+            source.session = session()
+            let controller = SystemMediaPlaybackController(source: source)
+            controller.beginBreak(allowedBundleIdentifiers: [])
+            controller.waitForPendingWork()
+            source.session = nil
+            controller.endBreak()
+            controller.waitForPendingWork()
+            checks["unreadableSessionIsNotResumed"] = source.playRequests.isEmpty
+                && !controller.didPause
+        }
+
+        // 30. The completion of a break runs on the main queue, after the
+        //     pause attempt, and exactly once.
+        do {
+            let source = FakeMediaSource()
+            source.session = session()
+            let controller = SystemMediaPlaybackController(source: source, pauseWaitLimit: 0.1)
+            var completions = 0
+            var pausesAtCompletion = -1
+            controller.beginBreak(allowedBundleIdentifiers: []) {
+                completions += 1
+                pausesAtCompletion = source.pauseRequests.count
+            }
+            let fired = waitOnMain { completions > 0 }
+            controller.waitForPendingWork()
+            // The wait limit passes as well: the completion is not called twice.
+            _ = waitOnMain(timeout: 0.3) { false }
+            checks["beginBreakCompletesOnceAfterThePause"] = fired && completions == 1
+                && pausesAtCompletion == 1 && controller.didPause
+        }
+
+        // 31. A helper that hangs never holds a break back: the completion runs
+        //     when the break has waited long enough.
+        do {
+            let source = FakeMediaSource()
+            source.blockNextPause()
+            source.session = session()
+            let controller = SystemMediaPlaybackController(source: source, pauseWaitLimit: 0.3)
+            var completed = false
+            controller.beginBreak(allowedBundleIdentifiers: []) { completed = true }
+            let pausing = source.pauseStarted.wait(timeout: .now() + 5) == .success
+            let fired = waitOnMain(timeout: 3) { completed }
+            source.releaseNextPause()
+            controller.waitForPendingWork()
+            checks["beginBreakCompletesWhileThePauseHangs"] = pausing && fired
+                && source.pauseRequests.count == 1
+        }
+
+        // 32. A controller that was shut down completes at once.
+        do {
+            let source = FakeMediaSource()
+            source.session = session()
+            let controller = SystemMediaPlaybackController(source: source)
+            controller.shutdown()
+            var completed = false
+            controller.beginBreak(allowedBundleIdentifiers: []) { completed = true }
+            let fired = waitOnMain { completed }
+            checks["beginBreakCompletesAfterShutdown"] = fired && source.pauseRequests.isEmpty
+        }
+
+        // 33. A resume the helper did not see confirmed, whose state follows a
+        //     moment later, is confirmed by the next read and sent once.
+        do {
+            let source = FakeMediaSource()
+            source.session = session()
+            source.appliesCommandState = false
+            let controller = SystemMediaPlaybackController(source: source)
+            controller.beginBreak(allowedBundleIdentifiers: [])
+            controller.waitForPendingWork()
+            source.session = session(playing: false)
+            source.blockNextPlay()
+            source.nextPlayOutcomes = [.sent(playingAfter: false)]
+            controller.endBreak()
+            let playing = source.playStarted.wait(timeout: .now() + 5) == .success
+            // The player starts a moment after the command was sent.
+            source.session = session(playing: true)
+            source.releaseNextPlay()
+            controller.waitForPendingWork()
+            checks["lateConfirmedResumeIsSentOnce"] = playing && source.playRequests.count == 1
+                && !controller.didPause
+        }
+
+        // 34. A resume that never shows in the state is sent again, a bounded
+        //     number of times, and then given up.
+        do {
+            let source = FakeMediaSource()
+            source.session = session()
+            source.appliesCommandState = false
+            let controller = SystemMediaPlaybackController(source: source)
+            controller.beginBreak(allowedBundleIdentifiers: [])
+            controller.waitForPendingWork()
+            source.session = session(playing: false)
+            source.nextPlayOutcomes = [.sent(playingAfter: false), .sent(playingAfter: false),
+                                       .sent(playingAfter: false)]
+            controller.endBreak()
+            controller.waitForPendingWork()
+            checks["unconfirmedResumeIsTriedAgain"] = source.playRequests.count == 3
+                && !controller.didPause
+        }
 
         return checks
     }

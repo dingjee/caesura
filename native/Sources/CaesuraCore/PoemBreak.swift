@@ -92,6 +92,22 @@ public struct PoemBreakSession: Equatable {
         PoemReveal.preview(for: self)
     }
 
+    /// The very same session on another timeline: the poem, its words and its
+    /// token stay, only the instant the break starts (and, when it is given,
+    /// how long the break lasts) change. A break that waits for its media
+    /// pause before it opens starts its timeline with its first frame; the
+    /// replay of the last break starts a new timeline with the current
+    /// duration.
+    public func rebased(startedAt: Int64, durationMillis: Int64? = nil) -> PoemBreakSession {
+        PoemBreakSession(poemId: poemId, title: title, author: author, lines: lines,
+                         mini: mini, startedAt: startedAt,
+                         durationMillis: durationMillis ?? self.durationMillis,
+                         kind: kind, mode: mode,
+                         revealedBefore: revealedBefore, revealedAfter: revealedAfter,
+                         totalWords: totalWords, extraRepeatsAtStart: extraRepeatsAtStart,
+                         extraRepeatsLimit: extraRepeatsLimit, token: token)
+    }
+
     /// A break that reveals the poem word by word.
     public static func revealing(poem: Poem, mini: Bool, startedAt: Int64,
                                  durationMillis: Int64, revealedBefore: Int,

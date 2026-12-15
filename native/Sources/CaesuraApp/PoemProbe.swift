@@ -238,6 +238,7 @@ enum PoemProbe {
                                       "viewport": viewportProbe(),
                                       "spacing": spacingProbe(),
                                       "focus": focusProbe(directory: directory),
+                                      "palette": paletteProbe(directory: directory),
                                       "reveal": RevealProbe.run()]
         if let data = try? JSONSerialization.data(withJSONObject: summary,
                                                   options: [.prettyPrinted, .sortedKeys]),
@@ -510,6 +511,72 @@ enum PoemProbe {
             poem: session)
     }
 
+    /// The break window painted with the palette of the black/white colour, in
+    /// both themes: the real content view on the real background, rendered
+    /// offscreen (nothing is shown, nothing is activated). A translucent
+    /// background is drawn over both extremes a desktop can have, so the
+    /// readability of the ink is visible, not only computed.
+    @MainActor
+    private static func paletteProbe(directory: URL) -> [String: Any] {
+        // A poem long enough to scroll: the probe shows the scroller in the
+        // ink of the verses and the lines that step back from the focus.
+        let longPoem = Poem(id: "probe-palette", title: "Palette", author: "Probe",
+                            lines: (1...60).map { "Line \($0) of the palette probe" },
+                            excerpt: [], seasons: [], months: [],
+                            authorBorn: nil, authorDied: nil, source: "probe")
+        let session = PoemBreakSession.complete(poem: longPoem, mini: false, startedAt: 0,
+                                                durationMillis: 300_000)
+        var report: [String: Any] = [:]
+        let cases: [(String, Bool, Double, String?)] = [
+            ("solid", false, 0.9, nil),
+            // The opacity of the Frosted mode, below the readable floor.
+            ("translucent-over-white", true, 0.382, "#FFFFFF"),
+            ("translucent-over-black", true, 0.382, "#000000")
+        ]
+        for (themeName, theme) in [("light", BreakAppearance.Theme.light), ("dark", .dark)] {
+            for (name, transparent, opacity, backdrop) in cases {
+                let palette = BreakAppearance.palette(color: "#478484", followsTheme: true,
+                                                      theme: theme, transparent: transparent,
+                                                      opacity: opacity)
+                let state = BreakWindowState()
+                state.poemOpacity = 1
+                state.canPostpone = true
+                // The reading position is the end of the poem, as in the
+                // window: the bridge of an offscreen view reports nothing, so
+                // the probe puts the focus there itself.
+                state.poemFocus.anchorY = 1_000_000
+                state.poemFocus.emphasis = PoemFocusEmphasis(
+                    following: false, increaseContrast: false, reduceMotion: true,
+                    boostedLineOpacity: nil, boostedLines: [])
+                var model = breakModel(session: session, directory: directory)
+                model.backgroundColor = Color(hex: palette.background) ?? .teal
+                model.foregroundColor = Color(hex: palette.ink) ?? .white
+                model.themeColor = palette.color
+                let content = BreakContentView(state: state, model: model,
+                                               onPostpone: {}, onFinish: {})
+                    .environment(\.colorScheme, theme == .dark ? .dark : .light)
+                let view = ZStack {
+                    backdrop.flatMap { Color(hex: $0) } ?? Color.clear
+                    content
+                }
+                write(hosted: view, size: CGSize(width: width, height: height),
+                      to: directory.appendingPathComponent("palette-\(themeName)-\(name).png"))
+                report["\(themeName)-\(name)"] = [
+                    "color": palette.color,
+                    "background": palette.background,
+                    "ink": palette.ink,
+                    "opacity": palette.opacity
+                ]
+            }
+        }
+        // The theme the app reads from the appearance it is drawn with.
+        report["themeOfAppearance"] = [
+            "aqua": BreakAppearance.Theme(appearance: NSAppearance(named: .aqua)!) == .light,
+            "darkAqua": BreakAppearance.Theme(appearance: NSAppearance(named: .darkAqua)!) == .dark
+        ]
+        return report
+    }
+
     /// The reading area of the poem starts at the end of the document, in
     /// both modes: the slider of the viewport stands at the bottom and the
     /// newest words are the ones that are read. The probe hosts the real
@@ -573,6 +640,7 @@ enum PoemProbe {
                                           initialFraction: nil,
                                           focusController: controller,
                                           contentKey: "probe-\(session.mode.rawValue)",
+                                          tint: .white,
                                           content: { Color.clear })
             let hosting = NSHostingView(rootView: root.frame(width: 180, height: viewport))
             hosting.frame = NSRect(origin: .zero, size: CGSize(width: 180, height: viewport))

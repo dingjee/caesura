@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 extension Color {
@@ -19,5 +20,15 @@ extension Color {
                       blue: Double((rgba >> 8) & 0xFF) / 255,
                       opacity: Double(rgba & 0xFF) / 255)
         }
+    }
+
+    /// The "#RRGGBB" value of a colour, in the sRGB colour space: the form
+    /// every theme is stored in. Nil when the colour cannot be resolved (a
+    /// dynamic colour without a concrete appearance).
+    var hexString: String? {
+        guard let rgb = NSColor(self).usingColorSpace(.sRGB) else { return nil }
+        let components = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
+            .map { Int((min(max($0, 0), 1) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", components[0], components[1], components[2])
     }
 }

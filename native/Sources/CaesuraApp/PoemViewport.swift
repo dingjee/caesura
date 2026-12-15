@@ -499,9 +499,13 @@ final class PoemScrollView: NSScrollView {
 /// interaction (the drag, the track click, the wheel, the keyboard, the
 /// overlay timing) — only the drawing changes: the slot is never drawn, so
 /// the poem shows through the whole track in the overlay and in the legacy
-/// style, and the thumb is a quiet white capsule that belongs to the white
-/// verses.
+/// style, and the thumb is a quiet capsule in the ink of the verses.
 final class PoemScroller: NSScroller {
+    /// The colour of the capsule: the ink of the poem, so that it belongs to
+    /// the verses on every background — a white capsule would vanish on a
+    /// white break.
+    var tint: NSColor = .white
+
     /// Certified compatible with the overlay presentation, per the
     /// `NSScroller` subclass contract: the customization overrides only the
     /// parts-drawing methods (no `drawRect`, no event overrides) and copes
@@ -528,7 +532,7 @@ final class PoemScroller: NSScroller {
         // Increased Contrast reads a little stronger; the geometry stays.
         let alpha: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
             ? 0.85 : 0.55
-        NSColor.white.withAlphaComponent(alpha).setFill()
+        tint.withAlphaComponent(alpha).setFill()
         NSBezierPath(roundedRect: capsule,
                      xRadius: capsule.width / 2,
                      yRadius: capsule.width / 2).fill()
@@ -573,6 +577,8 @@ struct PoemScrollViewport<Content: View>: NSViewRepresentable {
     /// The identity of the content: when it changes, the hosted poem is
     /// rebuilt, so the focus style always reaches the hosted tree.
     let contentKey: AnyHashable
+    /// The colour of the scroller capsule: the ink of the poem.
+    let tint: NSColor
     var onHoverChanged: (Bool) -> Void = { _ in }
     var onReaderScrolled: (Double) -> Void = { _ in }
 
@@ -580,7 +586,9 @@ struct PoemScrollViewport<Content: View>: NSViewRepresentable {
 
     func makeNSView(context: Context) -> PoemScrollView {
         let scrollView = PoemScrollView()
-        scrollView.verticalScroller = PoemScroller()
+        let scroller = PoemScroller()
+        scroller.tint = tint
+        scrollView.verticalScroller = scroller
         scrollView.hasVerticalScroller = true
         scrollView.verticalScrollElasticity = .allowed
         scrollView.horizontalScrollElasticity = .none
@@ -609,6 +617,10 @@ struct PoemScrollViewport<Content: View>: NSViewRepresentable {
         scrollView.focusController = focusController
         scrollView.lockedFollowAnchorY = followAnchorY
         scrollView.focusGeometry = geometry
+        if let scroller = scrollView.verticalScroller as? PoemScroller, scroller.tint != tint {
+            scroller.tint = tint
+            scroller.needsDisplay = true
+        }
         let frame = NSRect(x: 0, y: 0, width: width, height: documentHeight)
         if hosting.frame != frame {
             hosting.frame = frame
@@ -698,6 +710,8 @@ struct PoemReadingViewport<Content: View>: View {
     let focusController: PoemFocusController
     /// The identity of the content (rebuilds the hosted poem when it changes).
     let contentKey: AnyHashable
+    /// The colour of the scroller capsule: the ink of the poem.
+    let tint: NSColor
     var onHoverChanged: (Bool) -> Void = { _ in }
     var onReaderScrolled: (Double) -> Void = { _ in }
 
@@ -712,6 +726,7 @@ struct PoemReadingViewport<Content: View>: View {
                            initialFraction: initialFraction,
                            focusController: focusController,
                            contentKey: contentKey,
+                           tint: tint,
                            onHoverChanged: onHoverChanged,
                            onReaderScrolled: onReaderScrolled,
                            content: content)
