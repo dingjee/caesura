@@ -6,8 +6,8 @@ Caesura supports macOS 13+ with no third-party runtime dependencies.
   JSON settings and safe import, poem catalog/rotation/reveal, localization,
   command parsing and UNIX-domain socket IPC.
 - `native/Sources/CaesuraApp`: AppKit/SwiftUI windows, menu bar, permissions,
-  notifications, display/idle/sleep/Focus monitoring, audio and accessibility-based
-  fullscreen playback integration.
+  notifications, display/idle/sleep/Focus monitoring, audio and system
+  Now Playing media integration.
 - `native/Sources/caesura-cli`: forwards commands to the instance for its profile.
 - `native/Tests/CaesuraCoreTests`: custom executable regression suite.
 - `native/scripts`: build, package, verify, install and owned-artifact cleanup.

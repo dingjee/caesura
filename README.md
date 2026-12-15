@@ -231,8 +231,7 @@ releases; a public release is packaged and notarized locally.
 GUI checks are optional development tools. Use a temporary `--data-dir` profile,
 a secondary display, no activation and no sounds. With no secondary display,
 skip GUI checks; never silently use the working display. Real media control
-and fullscreen checks require explicit opt-in. See
-[verification](docs/VERIFICATION.md) for the checks actually performed.
+and fullscreen checks require explicit opt-in.
 
 ## Persistent local installation
 
