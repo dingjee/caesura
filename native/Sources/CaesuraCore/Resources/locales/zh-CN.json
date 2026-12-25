@@ -85,6 +85,8 @@
       "transparentMode": "启用半透明",
       "sounds": "音效：",
       "enableSounds": "启用音效",
+      "autoLowPowerBreaks": "休息时自动省电",
+      "autoLowPowerBreaksInfo": "仅在使用电池且 macOS 已开启低电量模式时生效。短休息渐变为纯黑并保持屏幕唤醒，长休息可能关闭显示器，唤醒后可能需要解锁。",
       "crystalGlass": "水晶玻璃",
       "windChime": "风铃",
       "ticToc": "滴答",

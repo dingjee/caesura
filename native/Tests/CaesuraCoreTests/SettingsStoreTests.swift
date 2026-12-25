@@ -12,6 +12,7 @@ enum SettingsStoreTests {
         TestRunner.register("settings: atomic roundtrip and onChange", roundtrip)
         TestRunner.register("settings: legacy import with backup and migrations", legacyImport)
         TestRunner.register("settings: never touches the legacy file", legacyUntouched)
+        TestRunner.register("settings: autoLowPowerBreaks is opt-in and off by default", autoLowPowerBreaks)
     }
 
     static func temporaryDirectory() -> URL {
@@ -153,5 +154,31 @@ enum SettingsStoreTests {
         store.set("microbreakInterval", .int(111))
         let after = try Data(contentsOf: legacyURL)
         try expectEqual(before, after)
+    }
+
+    static func autoLowPowerBreaks() throws {
+        // Opt-in: a new profile keeps it off.
+        let dir = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fresh = SettingsStore(url: dir.appendingPathComponent("config.json"))
+        try expectEqual(fresh.getBool("autoLowPowerBreaks"), false)
+
+        // A config written before the setting existed keeps it off as well.
+        let existingURL = dir.appendingPathComponent("existing.json")
+        try "{\"microbreak\":true}".write(to: existingURL, atomically: true, encoding: .utf8)
+        let existing = SettingsStore(url: existingURL)
+        try expectEqual(existing.getBool("autoLowPowerBreaks"), false)
+
+        // Turning it on survives a rewrite.
+        existing.set("autoLowPowerBreaks", .bool(true))
+        try expectEqual(SettingsStore(url: existingURL).getBool("autoLowPowerBreaks"), true)
+
+        // A value of the wrong type falls back to the default, like every other
+        // known boolean.
+        let unsafeURL = dir.appendingPathComponent("unsafe.json")
+        try "{\"autoLowPowerBreaks\":\"yes\"}".write(to: unsafeURL, atomically: true, encoding: .utf8)
+        let unsafe = SettingsStore(url: unsafeURL)
+        try expectEqual(unsafe.getBool("autoLowPowerBreaks"), false)
+        try expectTrue(unsafe.diagnostics.contains { $0.kind == .unsafeValuesReplaced })
     }
 }

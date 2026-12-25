@@ -50,6 +50,10 @@ struct BreakContentView: View {
     /// and so does the ink of the label.
     @Environment(\.colorScheme) private var colorScheme
 
+    private var readingInk: Color {
+        state.blackOpacity >= 0.5 ? .white : model.foregroundColor
+    }
+
     var body: some View {
         GeometryReader { proxy in
             ZStack {
@@ -59,6 +63,7 @@ struct BreakContentView: View {
                                                                      themeColor: model.themeColor) {
                     HealthGlow(effect: effect).ignoresSafeArea()
                 }
+                Color.black.opacity(state.blackOpacity).allowsHitTesting(false)
                 if model.blank {
                     EmptyView()
                 } else {
@@ -77,6 +82,8 @@ struct BreakContentView: View {
                         Spacer(minLength: proxy.size.height * 0.07)
                         controlsView(proxy: proxy)
                     }
+                    .opacity(state.contentOpacity)
+                    .allowsHitTesting(state.contentOpacity > 0)
                     .padding(.bottom, proxy.size.height * 0.06)
                     .padding(proxy.size.width * 0.05)
                 }
@@ -114,7 +121,7 @@ struct BreakContentView: View {
                                                         weight: .medium, italic: true))
                             .minimumScaleFactor(0.4)
                             .multilineTextAlignment(.center)
-                            .foregroundColor(model.foregroundColor)
+                            .foregroundColor(readingInk)
                             .environment(\.openURL, OpenURLAction { url in
                                 NSWorkspace.shared.open(url)
                                 return .handled
@@ -126,13 +133,13 @@ struct BreakContentView: View {
             // upright, the name of the poem after it.
             PoemCreditView(author: AttributedString(),
                            title: renderedTitle.attributed,
-                           color: model.foregroundColor,
+                           color: readingInk,
                            height: proxy.size.height)
             // The time, in a paragraph of its own with more room before it.
             if model.showClock {
                 ClockView(font: BreakTypography.georgia(size: model.clockFontSize),
                           format: model.clockFormat)
-                    .foregroundColor(model.foregroundColor.opacity(0.75))
+                    .foregroundColor(readingInk.opacity(0.75))
                     .padding(.top, proxy.size.height * 0.02)
             }
         }
@@ -174,7 +181,7 @@ struct BreakContentView: View {
                 // visible just like the cursor on the body does.
                 PoemCreditView(author: AttributedString(session.author.isEmpty ? "" : "— \(session.author)"),
                                title: AttributedString(session.title),
-                               color: model.foregroundColor,
+                               color: readingInk,
                                height: proxy.size.height)
                     .opacity(state.poemOpacity)
                     .background(PoemHoverArea(onChange: { state.setPoemHover($0, region: .credit) }))
@@ -182,7 +189,7 @@ struct BreakContentView: View {
                 if model.showClock {
                     ClockView(font: BreakTypography.georgia(size: model.clockFontSize),
                               format: model.clockFormat)
-                        .foregroundColor(model.foregroundColor.opacity(0.75))
+                        .foregroundColor(readingInk.opacity(0.75))
                         .padding(.top, proxy.size.height * 0.02)
                 }
             }
@@ -253,7 +260,7 @@ struct BreakContentView: View {
                                              height: proxy.size.height,
                                              fontSize: layout.fontSize,
                                              spacing: spacing,
-                                             full: session.mode == .full)
+                                             full: session.mode == .full, black: state.blackOpacity >= 0.5)
         let frontierCenter = mark.frontierLine >= 0 && mark.frontierLine < centers.count
             ? centers[mark.frontierLine] : nil
         let maxOffset = max(0, layout.contentHeight - viewportHeight)
@@ -289,13 +296,13 @@ struct BreakContentView: View {
                             contentKey: contentKey,
                             // The scroller belongs to the verses: it carries
                             // their ink, whatever the background is.
-                            tint: NSColor(model.foregroundColor).usingColorSpace(.sRGB) ?? .white,
+                            tint: NSColor(readingInk).usingColorSpace(.sRGB) ?? .white,
                             onHoverChanged: { state.setPoemHover($0, region: .body) },
                             onReaderScrolled: { state.noteUserScroll($0) }) {
             if session.mode == .full {
                 PoemBreakView(session: session,
                               font: font,
-                              color: model.foregroundColor,
+                              color: readingInk,
                               width: width,
                               spacing: spacing,
                               geometry: geometry,
@@ -304,7 +311,7 @@ struct BreakContentView: View {
                 PoemRevealView(preview: preview,
                                font: font,
                                nsFont: nsFont,
-                               color: model.foregroundColor,
+                               color: readingInk,
                                width: width,
                                spacing: spacing,
                                geometry: geometry,
@@ -319,7 +326,7 @@ struct BreakContentView: View {
     /// The dynamic rules (following, contrast, motion) are NOT part of it:
     /// they travel through the focus controller instead.
     private static func poemContentKey(lines: [String], width: CGFloat, height: CGFloat,
-                                       fontSize: CGFloat, spacing: CGFloat, full: Bool) -> AnyHashable {
+                                       fontSize: CGFloat, spacing: CGFloat, full: Bool, black: Bool) -> AnyHashable {
         var hasher = Hasher()
         hasher.combine(lines.joined(separator: "\u{0}"))
         hasher.combine(Int(width.rounded()))
@@ -330,6 +337,7 @@ struct BreakContentView: View {
         // one hosted poem (and one settled scroll position).
         hasher.combine(spacing)
         hasher.combine(full)
+        hasher.combine(black)
         return AnyHashable(hasher.finalize())
     }
 
@@ -409,8 +417,8 @@ struct BreakContentView: View {
         let ring = ringSize(proxy)
         let button = buttonSize(proxy)
         let action = currentAction
-        let ink = colorScheme == .dark ? Color(white: 0.95) : Color(white: 0.12)
-        let theme = Color(hex: Utils.opaqueColor(model.themeColor)) ?? model.foregroundColor
+        let ink = state.blackOpacity > 0.5 || colorScheme == .dark ? Color(white: 0.95) : Color(white: 0.12)
+        let theme = Color(hex: Utils.opaqueColor(model.themeColor)) ?? readingInk
         return ZStack {
             Button {
                 action.perform?()
@@ -449,6 +457,10 @@ struct BreakContentView: View {
         if state.manualAwait {
             return ("checkmark.circle.fill", model.localization.t("break.finishShort"),
                     model.localization.t("break.finish"), onFinish)
+        }
+        if state.blackOpacity > 0 && !model.strictMode {
+            return ("forward.fill", model.localization.t("break.skipShort"),
+                    model.localization.t("break.skip"), onFinish)
         }
         if state.canPostpone {
             return ("clock.arrow.circlepath", model.localization.t("break.postponeShort"),
@@ -807,7 +819,21 @@ final class BreakWindowState: ObservableObject {
     private var didFireCountdownEnd = false
     var onCountdownEnd: (() -> Void)?
     /// The time envelope of the poem of this break.
-    private var poemTimeline: PoemTimeline?
+    private(set) var poemTimeline: PoemTimeline?
+    var isReadingPoem: Bool { !poemHoverRegions.isEmpty }
+    @Published private(set) var blackOpacity = 0.0
+    @Published private(set) var contentOpacity = 1.0
+
+    func applyPowerFrame(black: Double, hide: Bool, reduced: Bool) {
+        let visible = hide ? 1 - black : 1
+        if blackOpacity != black {
+            withAnimation(reduced ? nil : .linear(duration: 0.1)) { blackOpacity = black }
+        }
+        if contentOpacity != visible {
+            withAnimation(reduced ? nil : .easeOut(duration: 0.24)) { contentOpacity = visible }
+        }
+    }
+
     /// The refresh of the poem of this break. It stops when the break ends.
     private var poemTimer: Timer?
     /// True when the poem of this break is gone for good: the break reached

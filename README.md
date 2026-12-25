@@ -67,6 +67,21 @@ poem shows clearly as one; a longer one is visible for about its reading time,
 capped by the break, and opens at its last lines — the same reading position a
 reader sees when they move the reading area themselves.
 
+**Preferences ▸ Appearance ▸ Save battery during breaks** is off by default.
+Turn it on to use full-screen overlays on the selected displays when a break
+opens on battery with macOS Low Power Mode enabled. Regular windows are exempt.
+The background fades to black with the poem. Move the pointer to show the
+controls for three seconds, or rest it over the poem after moving to read
+at your own pace. The button skips the break on black unless Strict Mode
+applies. Manual Finish brings the controls back at the deadline.
+
+Mini breaks keep the display awake. A Long break can request display sleep
+once, after all screens are covered and the fade has settled, with more than
+three seconds left. Movement wakes the display over black. Otherwise Caesura
+requests wake just before the closing wave. Connecting power or leaving Low
+Power Mode cancels dimming. macOS may require unlocking after display sleep.
+Caesura leaves your password and lock settings unchanged.
+
 Idle time, sleep, lock, app exclusions and the Focus heuristic can pause the
 schedule. Strict Mode restricts dismissal; Manual Finish waits for your action.
 An optional media feature pauses the current macOS Now Playing session during
@@ -93,12 +108,11 @@ keeps its share of that time, and the next break uses the new duration.
 The edge of the wave is a wide, gradual fade: the
 blurred material and the poem arrive along a broad band that is at rest at
 both ends, so there is no rim where the wave begins and none where it ends.
-The centre of the wave is your pointer: it is read once
-per frame, every display shares that one centre, and the wave covers the last
+The centre eases towards the pointer, sampled once per frame.
+Every display shares that one centre, and the wave covers the last
 corner of the last display from wherever the pointer is. The wave never
 repeats itself and never bounces. When the break ends, the pointer is read
-again and the wave contracts towards it. Between the waves nothing is read at
-all. The blurred background and the poem are revealed by one and the same
+again and the wave contracts towards it. The wave stops sampling between transitions. The blurred background and the poem are revealed by one and the same
 disc, so no part of the background survives outside the wave. Reduced Motion
 presents and dismisses the break with a short fade instead of
 the wave, and Reduced Transparency keeps an opaque, readable background

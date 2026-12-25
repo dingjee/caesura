@@ -489,6 +489,15 @@ struct PreferencesView: View {
                     Toggle(t("preferences.theme.enableSounds"), isOn: Binding(
                         get: { !controller.settings.getBool("silentNotifications") },
                         set: { controller.coordinator?.saveSetting(key: "silentNotifications", value: .bool(!$0)) }))
+                    // Opt-in: the explanation stays visible in both states, so
+                    // the requirements and the unlock warning are read before
+                    // the switch is turned on.
+                    Toggle(t("preferences.theme.autoLowPowerBreaks"),
+                           isOn: controller.bool("autoLowPowerBreaks"))
+                    Text(t("preferences.theme.autoLowPowerBreaksInfo"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(6)
             }

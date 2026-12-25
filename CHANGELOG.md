@@ -4,6 +4,10 @@
 
 ### Added
 
+- Optional battery saving in Appearance when macOS Low Power Mode is on.
+  Mini breaks fade to black. Long breaks can turn displays off and request
+  wake before dismissal. Both reveal waves now ease towards the pointer.
+
 - Caesura: an independent native macOS menu bar app for pauses and progressive
   poetry reading, with 465 bundled public-domain poems and persistent progress.
 - Swift/AppKit/SwiftUI application, Foundation core, command-line client, isolated
@@ -14,7 +18,7 @@
   settings, custom assets and migration state.
 - A radial reveal for the break window: the blurred background and the poem
   arrive together in one soft wave that crosses the display boundaries as one
-  wave. The centre of the wave is the pointer: it is read once per frame,
+  wave. The wave follows the pointer: it is read once per frame,
   every display shares that one centre, and the wave covers the last corner of
   the last display from wherever the pointer is. The reveal never repeats
   itself and never bounces.

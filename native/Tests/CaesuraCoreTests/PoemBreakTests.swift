@@ -3,6 +3,9 @@ import CaesuraCore
 
 enum PoemBreakTests {
     static func registerAll() {
+        TestRunner.register("break power: requires opt-in, battery and Low Power Mode", powerConditions)
+        TestRunner.register("break power: mini fades with the poem and never sleeps", miniPower)
+        TestRunner.register("break power: input, hover and power changes cancel display sleep", longPower)
         TestRunner.register("poem break: the session captures the whole poem", sessionCapturesThePoem)
         TestRunner.register("poem break: the CLI names only the parts of the break", breakPartsResolve)
         TestRunner.register("poem break: the standard envelopes are three and five seconds", timelineStandard)
@@ -16,6 +19,49 @@ enum PoemBreakTests {
     }
 
     // MARK: Helpers
+
+    static func powerConditions() throws {
+        for flags in 0..<8 {
+            try expectEqual(BreakPowerPolicy.eligible(enabled: flags & 1 != 0,
+                                                      onBattery: flags & 2 != 0,
+                                                      lowPower: flags & 4 != 0), flags == 7)
+        }
+    }
+
+    static func miniPower() throws {
+        var policy = BreakPowerPolicy(mini: true, duration: 20_000, timeline: .standard(mini: true))
+        for time: Int64 in [2000, 2500, 3000, 5000] {
+            let frame = policy.frame(elapsed: time, active: true, input: false,
+                                     hovering: true, reduceMotion: false)
+            try expectEqual(frame.black, min(1, Double(time - 2000) / 1000))
+            try expectEqual(frame.hideContent, time > 2000)
+            try expectFalse(frame.sleep)
+        }
+    }
+
+    static func longPower() throws {
+        let timeline = PoemTimeline.full(mini: false, toDuration: 60_000, wordCount: 80)
+        var policy = BreakPowerPolicy(mini: false, duration: 60_000, timeline: timeline)
+        func frame(_ offset: Int64, input: Bool = false, hover: Bool = false,
+                   active: Bool = true) -> BreakPowerPolicy.Frame {
+            policy.frame(elapsed: timeline.totalMillis + offset, active: active, input: input,
+                         hovering: hover, reduceMotion: true)
+        }
+        try expectEqual(frame(-1).black, 0)
+        try expectEqual(frame(0).black, 1)
+        try expectFalse(frame(300, input: true).hideContent)
+        try expectFalse(frame(4000, hover: true).hideContent)
+        try expectFalse(frame(4100).sleep)
+        try expectEqual(frame(4500, active: false).black, 0)
+        try expectFalse(frame(5000).sleep)
+        try expectTrue(frame(5400).sleep)
+        let wake = frame(5500, input: true)
+        try expectEqual(wake.black, 1)
+        try expectFalse(wake.hideContent)
+        try expectFalse(wake.sleep)
+        try expectFalse(frame(35000).sleep)
+        try expectFalse(frame(36000).sleep)
+    }
 
     static func makePoem(id: String = "p1", lines: [String]) -> Poem {
         Poem(id: id, title: "Test Poem", author: "Test Author", lines: lines,

@@ -208,6 +208,8 @@ final class BreakSession: NSObject, NSWindowDelegate {
     private(set) var contentState: BreakWindowState?
     /// True while the break waits for a manual finish.
     private(set) var isManualAwait = false
+    var powerFullscreen = false
+    var revealSettled: Bool { revealDriver?.isSettled == true }
     /// The reveal of this break: one wave over all the windows of the break.
     /// It is created with the pointer position of the moment and it outlives
     /// the session when the break ends (the visual tail).
@@ -309,7 +311,7 @@ final class BreakSession: NSObject, NSWindowDelegate {
         let allScreens = settings.getBool("allScreens")
         let widthPercent = CGFloat(settings.getDouble("breakWindowWidth"))
         let heightPercent = CGFloat(settings.getDouble("breakWindowHeight"))
-        let fullscreen = settings.getBool("fullscreen")
+        let fullscreen = powerFullscreen || settings.getBool("fullscreen")
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         // Less transparency: the break keeps an opaque, readable background and
         // the material behind it is not used at all.
@@ -367,7 +369,7 @@ final class BreakSession: NSObject, NSWindowDelegate {
                                                      transparentMode: false, opacity: 1))
                     ?? windowModel.backgroundColor
             }
-            let view = BreakContentView(state: isBlank ? BreakWindowState() : state,
+            let view = BreakContentView(state: state,
                                         model: windowModel,
                                         onPostpone: { [weak self] in self?.onPostpone?() },
                                         onFinish: { [weak self] in self?.handleFinishButton() })

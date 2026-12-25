@@ -76,6 +76,8 @@
       "morningSwim": "沐浴晨光",
       "sounds": "音效：",
       "enableSounds": "啟用音效",
+      "autoLowPowerBreaks": "休息時自動省電",
+      "autoLowPowerBreaksInfo": "僅在使用電池且 macOS 已開啟低耗電模式時生效。短休息漸變為純黑並保持螢幕喚醒，長休息可能關閉顯示器，喚醒後可能需要解鎖。",
       "crystalGlass": "水晶玻璃",
       "windChime": "風鈴",
       "ticToc": "滴答",

@@ -3,6 +3,10 @@ import CaesuraCore
 
 /// Suspend/lock monitoring (legacy powerMonitor suspend/lock-screen/resume/unlock-screen).
 final class SleepMonitor {
+    var ownsDisplaySleep: (() -> Bool)?
+    private(set) var deferredLock = false
+    var handleDisplaySleep: (() -> Bool)?
+    var handleDisplayWake: (() -> Bool)?
     var onSuspendOrLock: (() -> Void)?
     var onResumeOrUnlock: (() -> Void)?
     private var observers: [NSObjectProtocol] = []
@@ -16,12 +20,19 @@ final class SleepMonitor {
             forName: NSNotification.Name("com.apple.screenIsLocked"), object: nil, queue: .main
         ) { [weak self] _ in
             Log.info("System: lock")
+            // The lock screen remains in charge of authentication. Only
+            // defer the scheduler pause during our own timed display sleep.
+            if self?.ownsDisplaySleep?() == true {
+                self?.deferredLock = true
+                return
+            }
             self?.onSuspendOrLock?()
         })
         observers.append(DistributedNotificationCenter.default.addObserver(
             forName: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main
         ) { [weak self] _ in
             Log.info("System: unlock")
+            self?.deferredLock = false
             self?.onResumeOrUnlock?()
         })
         observers.append(center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
@@ -29,6 +40,7 @@ final class SleepMonitor {
             self?.onSuspendOrLock?()
         })
         observers.append(center.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            if self?.handleDisplaySleep?() == true { return }
             Log.info("System: screens slept")
             self?.onSuspendOrLock?()
         })
@@ -37,6 +49,7 @@ final class SleepMonitor {
             self?.onResumeOrUnlock?()
         })
         observers.append(center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            if self?.handleDisplayWake?() == true || self?.deferredLock == true { return }
             self?.onResumeOrUnlock?()
         })
     }

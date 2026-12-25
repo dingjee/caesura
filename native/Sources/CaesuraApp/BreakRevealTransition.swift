@@ -8,11 +8,14 @@ import CaesuraCore
 /// All participating windows (the content screens and the blank overlays)
 /// are masked with the same plan, so a single wave crosses display boundaries
 /// instead of restarting on each screen. The centre of the wave is the
-/// pointer: it is read once per frame, so the wave follows the cursor while
-/// it runs, and every window of the break shares that one centre. The
-/// covering radius is measured from the centre again on every frame, so the
-/// wave always reaches the last corner of the last display — however far the
-/// pointer moved.
+/// pointer: it is read once per frame and eased towards it by the time that
+/// frame took, so the wave glides after the cursor while it runs — a rapid
+/// move never teleports it — and every window of the break shares that one
+/// centre. The covering radius is measured from the centre again on every
+/// frame, so the wave always reaches the last corner of the last display —
+/// however far the pointer moved. The easing is the same while the wave
+/// opens and while it closes, on any power source; a plain fade (regular
+/// windows, Reduced Motion) reads no pointer at all.
 ///
 /// The driver lives only while the wave runs — the entry (the preference of
 /// the reader, about a second and a half by default), an optional dismissal
@@ -64,8 +67,14 @@ final class BreakRevealDriver {
     private let now: () -> Int64
     private var entries: [Entry] = []
     private var timer: Timer?
-    /// The global centre of the wave: the pointer, read once per frame.
-    private var origin: GlobalPoint
+    /// The global centre of the wave: it starts at the pointer captured at
+    /// presentation and eases towards the pointer read on every frame, by
+    /// the time that frame took (see `RadialRevealCentre`).
+    private var centre: RadialRevealCentre
+    /// When the pointer was read last, on the clock of the wave. It is nil
+    /// until the first frame, so the first frame holds the captured centre:
+    /// the hidden mask of `attach` and the first frame are one picture.
+    private var lastFrameAt: Int64?
 
     private var phase: Phase = .idle
     private enum Phase {
@@ -102,8 +111,9 @@ final class BreakRevealDriver {
 
     /// Captures the plan once: `origin` is the global cursor position read at
     /// presentation, `targetFrames` the frames (in the shared global space) of
-    /// every window that joins the wave. The centre is read again on every
-    /// frame of the wave, so it follows the pointer from the first frame on.
+    /// every window that joins the wave. The pointer is read again on every
+    /// frame of the wave and the centre eases towards it, so it follows the
+    /// pointer from the first frame on without ever jumping onto it.
     ///
     /// `entryMillis` and `exitMillis` are the durations of the wave (the
     /// preference of the reader); they default to the shared tokens, so the
@@ -114,7 +124,7 @@ final class BreakRevealDriver {
          exitMillis: Int64 = TransitionTokens.breakExitMillis,
          pointer: @escaping () -> NSPoint = { NSEvent.mouseLocation },
          now: @escaping () -> Int64 = { UptimeClock().nowMillis }) {
-        self.origin = origin
+        self.centre = RadialRevealCentre(point: origin)
         self.targetFrames = targetFrames
         self.reduceMotion = reduceMotion
         self.style = (reduceMotion || regularWindows) ? .opacity : .radial
@@ -128,18 +138,26 @@ final class BreakRevealDriver {
     /// current centre, so the disc of the wave always reaches the last
     /// corner of the last display.
     private var currentPlan: RadialRevealPlan {
-        RadialRevealPlan(origin: origin, targets: targetFrames)
+        RadialRevealPlan(origin: centre.point, targets: targetFrames)
     }
 
     /// Reads the pointer once: every window of the wave shares this centre.
+    /// The centre eases towards the pointer by the time this frame took, so a
+    /// rapid move glides the wave instead of teleporting it, and a pointer
+    /// that stands still is reached exactly. Nothing here looks at the power
+    /// source, and a plain fade never gets here at all.
     private func refreshOrigin() {
         let location = pointer()
         pointerSampleCount &+= 1
-        origin = GlobalPoint(x: location.x, y: location.y)
-        lastOrigin = origin
+        let timestamp = now()
+        let elapsed = lastFrameAt.map { timestamp - $0 } ?? 0
+        lastFrameAt = timestamp
+        centre.advance(towards: GlobalPoint(x: location.x, y: location.y),
+                       elapsedMillis: elapsed)
+        lastOrigin = centre.point
     }
 
-    /// The last centre the wave sampled (development-only probe).
+    /// The centre of the last frame of the wave (development-only probe).
     private(set) var lastOrigin: GlobalPoint?
     /// How often the pointer was read since the wave started (development-only
     /// probe): it must grow while the wave runs and stop when it settles.
@@ -178,7 +196,9 @@ final class BreakRevealDriver {
     /// The tail owns the windows from here on: it keeps them alive, orders
     /// them out with the last frame and reports every discarded window. The
     /// tail reads the pointer again: the wave contracts towards the cursor
-    /// where it is now, not where it was when the break opened.
+    /// where it is now, not where it was when the break opened. The centre
+    /// keeps easing from where it is, so the reversal of a wave that is still
+    /// opening moves the centre by one frame, never by a jump.
     @discardableResult
     func beginDismissal(completion: @escaping () -> Void) -> Bool {
         guard !entries.isEmpty else { return false }
@@ -269,9 +289,9 @@ final class BreakRevealDriver {
 
     @objc private func tick() {
         // One read of the pointer per frame: every window of the wave shares
-        // this centre, and the covering radius is measured from it again.
-        // The plain fade (regular windows, reduced motion) needs no pointer
-        // at all.
+        // this centre, eased by the time the frame took, and the covering
+        // radius is measured from it again. The plain fade (regular windows,
+        // reduced motion) needs no pointer at all.
         if style == .radial { refreshOrigin() }
         apply(progress: currentProgress())
         let done = animDurationMillis <= 0

@@ -59,7 +59,7 @@ public enum SettingsPolicy {
         "showTrayMenuInStrictMode", "disableAppUpdateFeatures", "hidePreferencesFileLocation",
         "hideStrictModePreferences", "miniBreakManualFinish", "longBreakManualFinish",
         "breakHealthMode", "openAtLogin", "_migratedOpenAtLogin",
-        "pauseFullscreenVideo", BreakAppearance.followsThemeKey
+        "pauseFullscreenVideo", "autoLowPowerBreaks", BreakAppearance.followsThemeKey
     ]
 
     public static let stringKeys: Set<String> = [
@@ -242,6 +242,7 @@ public enum DefaultSettings {
         // in milliseconds (the dismissal keeps its share of the opening wave).
         BreakRevealTiming.settingKey: .int(BreakRevealTiming.defaultMillis),
         // Native-only: persisted poem rotation state (order/position/showings).
-        "poemRotation": .object([:])
+        "poemRotation": .object([:]),
+        "autoLowPowerBreaks": .bool(false)
     ]
 }

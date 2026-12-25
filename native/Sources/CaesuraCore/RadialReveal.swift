@@ -145,3 +145,52 @@ public enum RadialReveal {
         return x * x * (3 - 2 * x)
     }
 }
+
+/// Exponential smoothing in desktop points. The time constant keeps the
+/// response consistent across frame rates, including a mid-entry reversal.
+public struct RadialRevealCentre: Equatable {
+    /// How long the centre takes to cover about 63 % of the distance to the
+    /// pointer — the time constant of the easing. A frame of 16 ms covers a
+    /// tenth of what is left, so a flick is absorbed in about half a second:
+    /// calm, and still quick enough to follow a pointer that moves.
+    public static let timeConstantMillis: Double = 150
+    /// The distance below which the centre lands on the pointer, in points:
+    /// half a point, or one pixel at 2x scale.
+    public static let restDistance: Double = 0.5
+
+    /// The centre of the wave right now.
+    public private(set) var point: GlobalPoint
+
+    public init(point: GlobalPoint) {
+        self.point = point
+    }
+
+    /// The share of the distance still left that a frame of `elapsedMillis`
+    /// covers: 0 while no time passed (a clock that stands still — or steps
+    /// back — moves nothing) and never more than all of it.
+    public static func share(elapsedMillis: Int64) -> Double {
+        guard elapsedMillis > 0 else { return 0 }
+        return 1 - exp(-Double(elapsedMillis) / timeConstantMillis)
+    }
+
+    /// Eases the centre towards `target` by the time this frame took and
+    /// returns the new centre.
+    @discardableResult
+    public mutating func advance(towards target: GlobalPoint,
+                                 elapsedMillis: Int64) -> GlobalPoint {
+        let share = RadialRevealCentre.share(elapsedMillis: elapsedMillis)
+        guard share > 0 else { return point }
+        let dx = target.x - point.x
+        let dy = target.y - point.y
+        let left = (dx * dx + dy * dy).squareRoot()
+        // A frame long enough to cover everything, or a centre that is
+        // already as good as there: land on the pointer itself, so no
+        // rounding residue is left behind.
+        if share >= 1 || left <= RadialRevealCentre.restDistance {
+            point = target
+            return point
+        }
+        point = GlobalPoint(x: point.x + dx * share, y: point.y + dy * share)
+        return point
+    }
+}

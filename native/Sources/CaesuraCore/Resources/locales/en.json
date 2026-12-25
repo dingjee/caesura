@@ -111,6 +111,8 @@
       "breakRevealInfo": "How long the wave that opens a break takes. The wave that closes it keeps its share of that time, and Reduced Motion always answers with a short fade. The next break uses the new duration.",
       "sounds": "Sounds:",
       "enableSounds": "Enable sounds",
+      "autoLowPowerBreaks": "Save battery during breaks",
+      "autoLowPowerBreaksInfo": "On battery with macOS Low Power Mode, breaks fade to black. Mini breaks keep the display awake. Long breaks may turn displays off and require unlocking.",
       "crystalGlass": "Crystal glass",
       "windChime": "Wind chime",
       "ticToc": "Tic toc",

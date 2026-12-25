@@ -20,6 +20,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     private var focusMonitor: FocusMonitor!
     private var exclusionsMonitor: ExclusionsMonitor!
     private let sleepMonitor = SleepMonitor()
+    private var breakPower: BreakPowerController?
     /// Held while a break is on the screen: idle display sleep and the idle
     /// screen saver would bring the lock screen up behind the break.
     private let displaySleep = DisplaySleepAssertion()
@@ -241,6 +242,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         Notifier.shared.cancelPendingDismissals()
+        breakPower?.stop()
         mediaPlayback.shutdown()
         Log.info("Caesura: terminated")
         Log.flush()
@@ -250,6 +252,9 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     func initialize(isAppStart: Bool) {
         Log.info("Caesura: \(isAppStart ? "" : "re")initializing...")
 
+        if !isAppStart, let session = breakSession {
+            completeBreak(mini: session.mini, shouldPlaySound: false, outcome: .cancelled)
+        }
         if settings == nil {
             TrialSupport.importCompatibleProfileIfNeeded()
             settings = SettingsStore(url: AppPaths.configURL(), loadNow: false)
@@ -474,6 +479,17 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         }
         exclusionsMonitor.start()
 
+        sleepMonitor.ownsDisplaySleep = { [weak self] in self?.breakPower?.ownsSleep == true }
+        sleepMonitor.handleDisplaySleep = { [weak self] in
+            guard let power = self?.breakPower, power.ownsSleep else { return false }
+            power.didSleep()
+            return true
+        }
+        sleepMonitor.handleDisplayWake = { [weak self] in
+            guard let power = self?.breakPower, power.ownsSleep else { return false }
+            power.didWake()
+            return true
+        }
         sleepMonitor.onSuspendOrLock = { [weak self] in
             self?.onSuspendOrLock()
         }
@@ -951,10 +967,17 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     private func presentBreak(session: BreakSession, tag: String) {
         pauseMediaPlaybackIfNeeded { [weak self, weak session] in
             guard let self, let session, self.breakSession === session else { return }
+            let powerEnabled = self.settings.getBool("autoLowPowerBreaks") &&
+                !self.settings.getBool("showBreaksAsRegularWindows")
+            session.powerFullscreen = powerEnabled && BreakPowerController.eligible(settings: self.settings)
             session.show(screens: self.screenManager.targetScreens(),
                          contentScreen: self.screenManager.contentDisplayScreen(),
                          settings: self.settings,
                          started: SystemClock().nowMillis)
+            if powerEnabled, self.breakSession === session, !session.isManualAwait {
+                self.breakPower = BreakPowerController(session: session, assertion: self.displaySleep,
+                                                       settings: self.settings)
+            }
             // The break lasts its full duration from its first frame.
             if session.mini {
                 self.planner.breakStarted(shouldPlaySound: true)
@@ -1122,6 +1145,14 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         }
         // The phase transition itself happens exactly once.
         guard !session.isManualAwait else { return }
+        if let power = breakPower {
+            power.stop()
+            breakPower = nil
+            for state in session.states {
+                state.applyPowerFrame(black: state.blackOpacity, hide: false,
+                                      reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            }
+        }
         session.enterManualAwait()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             self?.captureWindowShots(tag: "manual-await")
@@ -1164,6 +1195,15 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
     private func completeBreak(mini: Bool, shouldPlaySound: Bool, outcome: BreakSession.Outcome) {
         unregisterEndBreakShortcut()
+        breakPower?.stop(wake: outcome != .cancelled)
+        breakPower = nil
+        if sleepMonitor.deferredLock {
+            // finishBreak plans the next interval after this call returns.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.sleepMonitor.deferredLock, self.breakSession == nil else { return }
+                self.onSuspendOrLock()
+            }
+        }
         displaySleep.end()
         if shouldPlaySound && !settings.getBool("silentNotifications") {
             audio.play(value: settings.getString(mini ? "miniBreakAudio" : "longBreakAudio"))
